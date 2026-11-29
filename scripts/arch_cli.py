@@ -59,7 +59,28 @@ def _parse_bool(raw: str) -> bool:
     raise argparse.ArgumentTypeError(f"布尔值应为 true / false，收到：{raw}")
 
 
+def _configure_stdio() -> None:
+    """Redirected stdout/stderr on Windows fall back to the ANSI code page.
+
+    Engine output contains Chinese and emoji (graveyard entries start with
+    U+274C), so a piped run died with UnicodeEncodeError before the caller saw
+    anything. Only non-console streams are touched: the interactive Windows
+    console writes UTF-16 and needs no help.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if getattr(stream, "isatty", lambda: False)():
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue  # StringIO and other test doubles
+        try:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
+
+
 def main() -> None:
+    _configure_stdio()
     parser = argparse.ArgumentParser(
         description="Autoregressive Architecture State Machine CLI",
         epilog="标 [advanced] 的命令需要 advanced 模式：arch config --mode advanced（basic 模式只走流水线最小路径）。",

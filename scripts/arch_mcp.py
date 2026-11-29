@@ -804,7 +804,29 @@ def _send_error(msg_id: Any, code: int, message: str) -> None:
     sys.stdout.flush()
 
 
+def _configure_stdio() -> None:
+    """JSON-RPC over stdio is UTF-8 by specification.
+
+    Windows defaults redirected/piped streams to the ANSI code page, which
+    turned a UTF-8 request body into lone surrogates and made `json.dumps`
+    fail while echoing Chinese arguments back to the client.
+    """
+    for stream, errors in (
+        (sys.stdin, "replace"),
+        (sys.stdout, "backslashreplace"),
+        (sys.stderr, "backslashreplace"),
+    ):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors=errors)
+        except (ValueError, OSError):
+            pass
+
+
 def serve_stdio() -> None:
+    _configure_stdio()
     for line in sys.stdin:
         line = line.strip()
         if not line:

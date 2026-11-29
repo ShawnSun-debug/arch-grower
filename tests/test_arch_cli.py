@@ -7,6 +7,7 @@ Run from the repository root:
 import functools
 import json
 import os
+import subprocess
 from collections import Counter
 import sys
 import tempfile
@@ -1874,6 +1875,56 @@ class BidirectionalMergeTest(EngineTestCase):
             for e in arch_cli._load_graph()["edges"]
         )
         self.assertEqual(after, before)
+
+
+class StdioEncodingTest(unittest.TestCase):
+    """Engine output must survive a redirected/piped stdout.
+
+    Windows pipes fall back to the ANSI code page (GBK on zh-CN). Graveyard
+    entries start with U+274C, so `focus --node` and `graveyard add` used to
+    die with UnicodeEncodeError before the caller — usually an agent — saw
+    anything. This spawns the real CLI over a byte pipe, which is exactly how
+    an agent invokes it.
+    """
+
+    CLI = Path(__file__).resolve().parent.parent / "scripts" / "arch_cli.py"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        res = self._run("init", "--seed", "编码回归", "--mode", "advanced")
+        self.assertEqual(res.returncode, 0, res.stdout.decode("utf-8", "replace"))
+
+    def _run(self, *args: str) -> "subprocess.CompletedProcess[bytes]":
+        env = dict(os.environ)
+        # The bug only shows up without these escape hatches.
+        env.pop("PYTHONIOENCODING", None)
+        env.pop("PYTHONUTF8", None)
+        env["ARCH_SHADOW"] = "off"
+        return subprocess.run(
+            [sys.executable, str(self.CLI), *args],
+            cwd=self._tmp.name,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+
+    def test_graveyard_add_survives_byte_pipe(self) -> None:
+        res = self._run(
+            "graveyard", "add", "--node", "entry_input",
+            "--scheme", "旧方案", "--reason", "测试原因",
+        )
+        self.assertEqual(res.returncode, 0, res.stdout.decode("utf-8", "replace"))
+
+    def test_focus_carries_emoji_through_byte_pipe(self) -> None:
+        self._run("collapse", "--node", "entry_input", "--label", "A", "--spec", "s")
+        self._run(
+            "graveyard", "add", "--node", "entry_input",
+            "--scheme", "旧方案", "--reason", "测试原因",
+        )
+        res = self._run("focus", "--node", "entry_input")
+        self.assertEqual(res.returncode, 0, res.stdout.decode("utf-8", "replace"))
+        self.assertIn("❌".encode(), res.stdout)
 
 
 if __name__ == "__main__":

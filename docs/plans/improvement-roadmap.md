@@ -78,8 +78,8 @@
 
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
-| **G1** | **stdout 被管道接管时中文/emoji 崩溃**。**实测** `graveyard add` 抛 `UnicodeEncodeError: 'gbk' codec can't encode '\u274c'`；项目一旦有墓志，`focus --node` 同样崩。而 agent 调 CLI 恰恰总是走管道 | `arch_cli.py:378`、`:300`、`records.py:233` | 入口 `sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")`；CI 加管道冒烟 | 0.5d |
-| **G2** | **MCP 中文 `seed` 失败**。**实测** `arch_init {"seed":"中文种子测试"}` 返回 `Internal Error: 'utf-8' codec can't encode character '\udcad'… surrogates not allowed`，且不落盘 | `arch_mcp.py:808`、`:791` | stdin/stdout/stderr 统一 `reconfigure` | 0.5d |
+| **G1** | **stdout 被管道接管时中文/emoji 崩溃**。**实测** `graveyard add` 抛 `UnicodeEncodeError: 'gbk' codec can't encode '\u274c'`；项目一旦有墓志，`focus --node` 同样崩。而 agent 调 CLI 恰恰总是走管道 | `arch_cli.py:378`、`:300`、`records.py:233` | **已完成**：CLI 在非 TTY 时切 UTF-8（交互控制台不受影响），新增 2 个子进程管道回归测试 `StdioEncodingTest` | 已完成 |
+| **G2** | **MCP 中文 `seed` 失败**。**实测** `arch_init {"seed":"中文种子测试"}` 返回 `Internal Error: 'utf-8' codec can't encode character '\udcad'… surrogates not allowed`，且不落盘 | `arch_mcp.py:808`、`:791` | **已完成**：`serve_stdio` 入口三个流统一 UTF-8，中文 seed 实测正确落盘 | 已完成 |
 | **G3** | **git 是硬依赖但无预检**。PATH 去掉 git 后 `init` 抛裸 `FileNotFoundError: [WinError 2]` traceback，不是 `ArchEngineError` 的 JIT 文案 | `common.py:258-264` | `shutil.which("git")`，缺失时给安装指引或 `--no-shadow` 降级 | 0.5d |
 | **G4** | **CLI 不认 `ARCH_ROOT`**，只认 cwd（`ARCH_DIR = Path(".arch")` 相对 cwd）；只有 MCP 读了 `ARCH_ROOT` 且是 `os.chdir`，无存在性校验 | `common.py:13`、`arch_mcp.py:26-28` | CLI 也支持 `ARCH_ROOT`，并做目录校验；文档写明两条路径的差异 | 0.5d |
 | **G5** | 文档命令在 Windows 常用 `python3`（多数官方安装只有 `python` / `py -3`） | `README.md:268`、`:281`、`:297`、`:302`、`SKILL.md:50`、`:55` | 统一写 `python`，注明 Windows 用 `py -3` | 0.5d |
