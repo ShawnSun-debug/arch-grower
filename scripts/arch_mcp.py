@@ -73,6 +73,11 @@ TOOLS: List[Dict[str, Any]] = [
             "type": "object",
             "properties": {
                 "node_id": {"type": "string", "description": "可选：指定聚焦的节点 ID；不传则自动聚焦首个未决空洞"},
+                "full": {
+                    "type": "boolean",
+                    "description": "可选：不按预算裁剪（默认会省略超量的邻居/储备节点并截断超长输出）",
+                },
+                "budget": {"type": "integer", "description": "可选：输出字符预算，缺省 8000"},
                 "scope": {"type": "string", "description": "可选：子系统超级节点 ID（留空聚焦顶层）"},
             },
         },
@@ -494,6 +499,7 @@ TOOLS: List[Dict[str, Any]] = [
             "properties": {
                 "node_id": {"type": "string", "description": "要导出任务的节点 ID"},
                 "scope": {"type": "string", "description": "可选：子系统超级节点 ID"},
+                "full": {"type": "boolean", "description": "可选：不限制引用内容的聚合字符数（默认 30000）"},
             },
             "required": ["node_id"],
         },
@@ -610,7 +616,10 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
             mode=args.get("mode", ""),
         )
     if name == "arch_focus":
-        return engine.op_focus(args.get("node_id"), scope=args.get("scope", ""))
+        return engine.op_focus(
+            args.get("node_id"), scope=args.get("scope", ""),
+            full=bool(args.get("full")), budget=int(args.get("budget") or 0),
+        )
     if name == "arch_collapse":
         return engine.op_collapse(
             node_id=args["node_id"],
@@ -780,7 +789,7 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
     if name == "arch_ground":
         return engine.op_ground(args["source_type"], args["source"], args.get("note", ""))
     if name == "arch_export_task":
-        return engine.op_export_task(args["node_id"], scope=args.get("scope", ""))
+        return engine.op_export_task(args["node_id"], scope=args.get("scope", ""), full=bool(args.get("full")))
     if name == "arch_commit_node":
         return engine.op_commit_node(
             args["node_id"], args.get("file_paths") or args.get("file_path", ""), scope=args.get("scope", ""),

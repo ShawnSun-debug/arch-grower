@@ -22,7 +22,7 @@ from arch_engine import (
     op_unfold, op_verify,
 )
 from arch_engine.common import (
-    ADVANCED_COMMANDS, MODES, REF_WHOLE_FILE_LIMIT, _require_command, _load_config, _load_graph, _save_config, _save_graph, _today,
+    ADVANCED_COMMANDS, DEFAULT_FOCUS_CHAR_LIMIT, MODES, REF_WHOLE_FILE_LIMIT, _require_command, _load_config, _load_graph, _save_config, _save_graph, _today,
 )
 from arch_engine.graph import (
     IMPL_LEVELS, SIGNATURE_LINE, VERIFY_LEVELS, _find_any_node, _find_walking_skeleton,
@@ -115,6 +115,8 @@ def main() -> None:
     p_focus = sub.add_parser("focus")
     p_focus.add_argument("--node", default=None)
     p_focus.add_argument("--in", dest="scope", default="", help="子系统超级节点 ID（留空为顶层）")
+    p_focus.add_argument("--full", action="store_true", help="不按预算裁剪：列出全部相邻/储备节点并跳过字符上限")
+    p_focus.add_argument("--budget", type=int, default=0, help=f"输出字符预算，缺省 {DEFAULT_FOCUS_CHAR_LIMIT}")
 
     p_col = sub.add_parser("collapse")
     p_col.add_argument("--node", required=True)
@@ -302,6 +304,7 @@ def main() -> None:
     p_exp = sub.add_parser("export-task")
     p_exp.add_argument("--node", required=True)
     p_exp.add_argument("--in", dest="scope", default="", help="子系统超级节点 ID")
+    p_exp.add_argument("--full", action="store_true", help="不限制引用内容的聚合字符数（默认有上限）")
 
     p_com = sub.add_parser("commit-node")
     p_com.add_argument("--node", required=True)
@@ -333,7 +336,7 @@ def main() -> None:
         elif args.cmd == "init":
             print(op_init(args.seed, topology=args.topology, preset=args.preset, embed=args.embed, mode=args.mode))
         elif args.cmd == "focus":
-            print(op_focus(args.node, scope=args.scope))
+            print(op_focus(args.node, scope=args.scope, full=args.full, budget=args.budget))
         elif args.cmd == "collapse":
             print(op_collapse(
                 args.node, args.label, args.spec,
@@ -437,7 +440,7 @@ def main() -> None:
         elif args.cmd == "ground":
             print(op_ground(args.type, args.source, args.note))
         elif args.cmd == "export-task":
-            print(op_export_task(args.node, scope=args.scope))
+            print(op_export_task(args.node, scope=args.scope, full=args.full))
         elif args.cmd == "commit-node":
             print(op_commit_node(args.node, args.file_path, scope=args.scope))
         elif args.cmd == "sync-manual":

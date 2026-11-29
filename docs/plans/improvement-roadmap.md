@@ -124,11 +124,11 @@
 
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
-| **C1** | **`focus` 无任何预算控制**。`neighbors`、`fog_backlog`、相关记录全部无切片 | `views.py:122`、`:123`、`:161-167` | 加 `focus --budget N`（按估算 token 截断并给出获取命令） | 1d |
-| **C2** | **`export-task` refs 无聚合上限**。**实测** 11 条 ref → **205,119 字符**（内联 200,190），20 条约 400KB，直接撑爆 worker 上下文 | `refs.py:88-90`、`:107-108`、`views.py:236` | 聚合上限 + 超出时改为"引用清单 + 按需取" | 1d |
+| **C1** | **`focus` 无任何预算控制**。`neighbors`、`fog_backlog`、相关记录全部无切片 | `views.py:122`、`:123`、`:161-167` | **已完成**：邻居 / 连线 / 储备节点分别在上限处截断并给出 `arch focus --full` 与 `export-ui` 的展开方式；整套输出再有一道字符预算兜底（默认 8000，`--budget N` 可调）。实测裁剪前 20 邻居 + 20 储备的切片从 5.6KB 降到 1.9KB | 已完成 |
+| **C2** | **`export-task` refs 无聚合上限**。**实测** 11 条 ref → **205,119 字符**（内联 200,190），20 条约 400KB，直接撑爆 worker 上下文 | `refs.py:88-90`、`:107-108`、`views.py:236` | **已完成**：内联总量上限 30000 字符，超出后该条改为「未内联 + 按路径自取 + `--full` 提示」；卡片新增 `ref_budget` 字段报告实际内联量。单条 ref 的 `REF_SECTION_LIMIT` 仍独立生效 | 已完成 |
 | **C3** | **被取代（superseded）的事实完全静默**。`records.py:132-134` 直接过滤，`views.py:171-175` 不计入隐藏数 → 旧结论无痕迹 | `records.py:132-134` | 计数并给一行提示（`facts --all --with-superseded`） | 0.2d |
-| **C4** | **global 预算只警告不截断**。**实测** 上限压到 100，告警出现但 5 条事实一条不少；且 `export-task` 完全不检查预算（**实测** 2,930 字符 globals 无告警进入 worker 卡片） | `records.py:141-158`、`views.py:236` | 真截断 + `export-task` 纳入同一预算 | 1d |
-| **C5** | **预算口径偏低 9%**。`_fact_chars` 只算 `text+constraint+detail`，不含 id/作用域/来源前缀；**实测** 5 条事实少计 283 字符，线性放大 | `records.py:141-158` | 按实际渲染长度计 | 0.2d |
+| **C4** | **global 预算只警告不截断**。**实测** 上限压到 100，告警出现但 5 条事实一条不少；且 `export-task` 完全不检查预算（**实测** 2,930 字符 globals 无告警进入 worker 卡片） | `records.py:141-158`、`views.py:236` | **已完成**：`_fit_global_facts` 真截断并报剩余条数，`focus` 与 `export-task` 共用同一预算；`export-task` 增加 `global_facts_omitted` 字段。首个事实即使超限也保留——只给一条约束好过一条都不给 | 已完成 |
+| **C5** | **预算口径偏低 9%**。`_fact_chars` 只算 `text+constraint+detail`，不含 id/作用域/来源前缀；**实测** 5 条事实少计 283 字符，线性放大 | `records.py:141-158` | **已完成**：`_fact_chars` 改为量 `_fact_line(...)` 的真实渲染长度。**实测** 单条 85 → 114 字符（短正文事实偏差更大，长正文收敛到 9% 附近） | 已完成 |
 | **C6** | **重复输出**：topology 表头（`views.py:87`）与 JSON（`:126`）100% 重叠；每条 ref 路径出现 2 次 | `views.py:87/126`、`graph.py:320` | 表头只给差异项 | 0.5d |
 
 ---

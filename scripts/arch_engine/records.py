@@ -142,7 +142,34 @@ def _is_global(record: Dict[str, Any]) -> bool:
 
 
 def _fact_chars(f: Dict[str, Any]) -> int:
-    return len(f.get("text", "")) + len(f.get("constraint", "")) + len(f.get("detail", ""))
+    """Rendered length of the line `focus` / `export-task` actually print.
+
+    Counting only text/constraint/detail under-reported the real budget by ~9%:
+    the id, scope and source prefix every rendered fact carries were invisible.
+    """
+    return len(_fact_line(f, show_scope=False))
+
+
+def _fit_global_facts(rec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int]:
+    """Global facts that fit the budget, and how many were left out.
+
+    The first fact is always kept even when it alone exceeds the budget: showing
+    one oversized constraint beats showing none.
+    """
+    kept: List[Dict[str, Any]] = []
+    used = 0
+    total = 0
+    _, limit = _global_fact_budget(rec)
+    for f in _active_facts(rec):
+        if not _is_global(f):
+            continue
+        total += 1
+        size = _fact_chars(f)
+        if kept and used + size > limit:
+            continue
+        kept.append(f)
+        used += size
+    return kept, total - len(kept)
 
 
 def _global_fact_budget(rec: Dict[str, Any]) -> Tuple[int, int]:

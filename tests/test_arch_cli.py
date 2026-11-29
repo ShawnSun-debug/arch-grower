@@ -2074,5 +2074,92 @@ class DoctorTest(EngineTestCase):
         self.assertIn("arch_doctor", names)
 
 
+class ContextBudgetTest(EngineTestCase):
+    """focus / export-task must fit a caller's context (roadmap C1 / C2 / C5)."""
+
+    def _add_fog_with_edges(self, count: int) -> None:
+        graph = arch_cli._load_graph()
+        base = graph["nodes"][0]
+        for i in range(count):
+            graph["nodes"].append(
+                {**base, "id": f"fog_{i:02d}", "status": "fog", "label": f"储备{i}"}
+            )
+            graph["edges"].append({"from": "entry_input", "to": f"fog_{i:02d}", "contract": "TBD"})
+        arch_cli._save_graph(graph)
+
+    def test_fact_budget_counts_the_rendered_line_not_just_the_body(self) -> None:
+        from arch_engine.records import _fact_chars, _fact_line
+
+        fact = {
+            "id": "GT-01", "text": "正文", "constraint": "约束",
+            "scope": ["global"], "source": "证据", "date": "2026-01-01",
+        }
+        old = len(fact["text"]) + len(fact["constraint"])
+        self.assertEqual(_fact_chars(fact), len(_fact_line(fact, show_scope=False)))
+        self.assertGreater(_fact_chars(fact), old, "id 与来源前缀必须计入预算")
+
+    def test_focus_caps_neighbours_and_fog_then_says_how_to_expand(self) -> None:
+        self._add_fog_with_edges(20)
+
+        out = arch_cli.op_focus("entry_input")
+
+        self.assertIn("未列入切片", out)
+        self.assertNotIn("fog_15", out)
+        full = arch_cli.op_focus("entry_input", full=True)
+        self.assertIn("fog_19", full)
+        self.assertNotIn("未列入切片", full)
+
+    def test_focus_truncates_past_the_character_budget(self) -> None:
+        out = arch_cli.op_focus(budget=250)
+        self.assertIn("已按 250 字符预算截断", out)
+        self.assertLess(len(out), 700)
+        self.assertNotIn("已按 250 字符预算截断", arch_cli.op_focus(full=True))
+
+    def test_global_facts_are_truncated_not_only_warned(self) -> None:
+        from arch_engine.records import _read_records, _save_records
+
+        self.collapse("entry_input")
+        rec = _read_records()
+        rec["settings"]["global_fact_char_limit"] = 200
+        for i in range(6):
+            rec["facts"].append(
+                {
+                    "id": f"GT-{i + 1:02d}", "text": "全局事实" * 10, "constraint": "",
+                    "scope": ["global"], "source": "", "date": "2026-01-01",
+                }
+            )
+        _save_records(rec)
+
+        self.assertIn("超出预算未显示", arch_cli.op_focus())
+        task = json.loads(arch_cli.op_export_task("entry_input"))
+        self.assertIn("global_facts_omitted", task, "export-task 必须共用同一预算")
+
+    def test_export_task_caps_total_inlined_ref_content(self) -> None:
+        from arch_engine.common import DEFAULT_EXPORT_TASK_CHAR_LIMIT
+
+        self.collapse("entry_input")
+        Path("docs").mkdir(exist_ok=True)
+        Path("docs/big.md").write_text(
+            "# 大文档\n\n## A\n\n" + "甲" * 25000 + "\n\n## B\n\n" + "乙" * 25000,
+            encoding="utf-8",
+        )
+        graph = arch_cli._load_graph()
+        node = next(n for n in graph["nodes"] if n["id"] == "entry_input")
+        node["refs"] = ["docs/big.md#A", "docs/big.md#B"]
+        arch_cli._save_graph(graph)
+
+        task = json.loads(arch_cli.op_export_task("entry_input"))
+
+        self.assertEqual(len(task["ref_sections"]), 2)
+        self.assertIn("content", task["ref_sections"][0])
+        self.assertIn("未内联", task["ref_sections"][1].get("note", ""))
+        self.assertGreaterEqual(task["ref_budget"]["inlined_chars"], 20000)
+        self.assertLess(task["ref_budget"]["inlined_chars"], 21000)
+        self.assertEqual(task["ref_budget"]["limit"], DEFAULT_EXPORT_TASK_CHAR_LIMIT)
+
+        full = json.loads(arch_cli.op_export_task("entry_input", full=True))
+        self.assertIn("content", full["ref_sections"][1])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,8 +6,9 @@ from collections import Counter
 from typing import Any, Dict, List, Optional
 
 from .common import (
-    ARCH_DIR, ArchEngineError, ENGINE_VERSION, GRAVEYARD_FILE, GROUND_TRUTH_FILE, SEED_FILE,
-    _load_config, _load_config_if_any, _load_graph, _shadow_enabled,
+    ARCH_DIR, ArchEngineError, DEFAULT_EXPORT_TASK_CHAR_LIMIT, DEFAULT_FOCUS_CHAR_LIMIT,
+    ENGINE_VERSION, FOCUS_FOG_LIMIT, FOCUS_NEIGHBOR_LIMIT, GRAVEYARD_FILE, GROUND_TRUTH_FILE,
+    SEED_FILE, _load_config, _load_config_if_any, _load_graph, _shadow_enabled,
 )
 from .graph import (
     IMPL_LEVELS, IMPL_TEXT, SOLID_STATUSES, VERIFY_LEVELS, VERIFY_TEXT, _check_node_drift,
@@ -18,8 +19,9 @@ from .graph import (
 )
 from .records import (
     NOT_MIGRATED_HINT, _active_facts, _budget_warning, _context_keys, _fact_line,
-    _global_fact_budget, _grave_line, _is_global, _load_records, _matches, _open_line,
-    _pending_md_edits, _read_records, _records_enabled, _scope_text, _superseded_ids, legacy_hint,
+    _fit_global_facts, _global_fact_budget, _grave_line, _is_global, _load_records, _matches,
+    _open_line, _pending_md_edits, _read_records, _records_enabled, _scope_text, _superseded_ids,
+    legacy_hint,
 )
 from .refs import _resolve_ref
 
@@ -119,7 +121,34 @@ def _boundary_edges(graph: Dict[str, Any], scope: str) -> Dict[str, List[Dict[st
     return {"in": b_in, "out": b_out}
 
 
-def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
+def _apply_focus_budget(out: List[str], full: bool, budget: int) -> str:
+    """Cut the slice at a line boundary once it passes the character budget.
+
+    Structural trimming (neighbours, fog backlog, global facts) runs first; this
+    is the backstop for a genuinely huge graph, so it says what it hid.
+    """
+    text = "\n".join(out)
+    if full:
+        return text
+    cap = budget or DEFAULT_FOCUS_CHAR_LIMIT
+    if len(text) <= cap:
+        return text
+    kept: List[str] = []
+    used = 0
+    for line in out:
+        if used + len(line) + 1 > cap:
+            break
+        kept.append(line)
+        used += len(line) + 1
+    kept.append(
+        f"…（已按 {cap} 字符预算截断，剩余 {len(text) - used} 字符未显示："
+        "arch focus --full 看全部，--budget N 调整，或先用 --node / --in 收窄范围；"
+        "整图请用 arch export-ui）"
+    )
+    return "\n".join(kept)
+
+
+def op_focus(node_id: Optional[str] = None, scope: str = "", full: bool = False, budget: int = 0) -> str:
     graph = _load_graph()
     cfg = _load_config()
     container, c_nodes, c_edges, depth, path = _resolve_container(graph, scope)
@@ -151,9 +180,14 @@ def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
             NOT_MIGRATED_HINT,
         ]
     else:
-        global_facts = [f for f in _active_facts(rec) if _is_global(f)]
+        kept_globals, hidden_globals = _fit_global_facts(rec)
         out = ["=== 北极星锚点与硬约束 ===", seed_txt, "--- 全局事实 (global) ---"]
-        out += [_fact_line(f, show_scope=False) for f in global_facts] or ["（无）"]
+        out += [_fact_line(f, show_scope=False) for f in kept_globals] or ["（无）"]
+        if hidden_globals:
+            out.append(
+                f"…（另有 {hidden_globals} 条 global 事实超出预算未显示：arch facts --all 查看；"
+                "只与部分节点相关的用 arch rescope --id GT-xx --scope <节点或阶段> 收窄作用域）"
+            )
         out.append("========================")
         warning = _budget_warning(rec)
         if warning:
@@ -196,15 +230,25 @@ def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
         | {e["from"] for e in out_edges}
         | {e["to"] for e in out_edges}
     ) - {tid}
+    shown_neighbors = sorted(neighbor_ids)
+    hidden_neighbors = 0
+    if not full and len(shown_neighbors) > FOCUS_NEIGHBOR_LIMIT:
+        hidden_neighbors = len(shown_neighbors) - FOCUS_NEIGHBOR_LIMIT
+        shown_neighbors = shown_neighbors[:FOCUS_NEIGHBOR_LIMIT]
     fog_nodes = [n for n in c_nodes if n["status"] == "fog"]
+    shown_fog = fog_nodes if full else fog_nodes[:FOCUS_FOG_LIMIT]
+    hidden_fog = len(fog_nodes) - len(shown_fog)
+    shown_in = in_edges if full else in_edges[:FOCUS_NEIGHBOR_LIMIT]
+    shown_out = out_edges if full else out_edges[:FOCUS_NEIGHBOR_LIMIT]
+    hidden_edges = (len(in_edges) - len(shown_in)) + (len(out_edges) - len(shown_out))
 
     slice_payload: Dict[str, Any] = {
         "current_step": graph["step"],
         "focus_node": _node_view(target),
-        "upstream_edges": [_public_edge(e) for e in in_edges],
-        "downstream_edges": [_public_edge(e) for e in out_edges],
-        "neighbors": [_node_view(nodes[nid]) for nid in neighbor_ids if nid in nodes],
-        "fog_backlog": [{"id": f["id"], "label": f["label"]} for f in fog_nodes],
+        "upstream_edges": [_public_edge(e) for e in shown_in],
+        "downstream_edges": [_public_edge(e) for e in shown_out],
+        "neighbors": [_node_view(nodes[nid]) for nid in shown_neighbors if nid in nodes],
+        "fog_backlog": [{"id": f["id"], "label": f["label"]} for f in shown_fog],
     }
     if topo != "pipeline" or scope:
         slice_payload["topology"] = topo
@@ -217,13 +261,28 @@ def op_focus(node_id: Optional[str] = None, scope: str = "") -> str:
 
     out.append("=== 当前焦点 1-Hop 切片 ===")
     out.append(json.dumps(slice_payload, indent=2, ensure_ascii=False))
+    if hidden_neighbors or hidden_fog or hidden_edges:
+        bits = []
+        if hidden_neighbors:
+            bits.append(f"{hidden_neighbors} 个相邻节点")
+        if hidden_edges:
+            bits.append(f"{hidden_edges} 条连线")
+        if hidden_fog:
+            bits.append(f"{hidden_fog} 个储备节点")
+        out.append(
+            "…（另有 " + "、".join(bits) + "未列入切片：arch focus --full 展开，"
+            "或 arch export-ui 看全图）"
+        )
     if rec is not None:
         keys = _context_keys(graph, tid, neighbor_ids)
         if scope:
             keys.add(scope)
-        out.append(f"=== 相关记录（作用域：{', '.join(sorted(keys))}）===")
+        key_list = sorted(keys)
+        shown_keys = key_list if full or len(key_list) <= 8 else key_list[:8]
+        more = "" if len(shown_keys) == len(key_list) else f" 等 {len(key_list)} 个作用域"
+        out.append(f"=== 相关记录（作用域：{', '.join(shown_keys)}{more}）===")
         out += _related_records(rec, keys)
-    return "\n".join(out)
+    return _apply_focus_budget(out, full, budget)
 
 
 def _related_records(rec: Dict[str, Any], keys: set, global_open: str = "blocking") -> List[str]:
@@ -269,7 +328,7 @@ def _related_records(rec: Dict[str, Any], keys: set, global_open: str = "blockin
     return out
 
 
-def op_export_task(node_id: str, scope: str = "") -> str:
+def op_export_task(node_id: str, scope: str = "", full: bool = False) -> str:
     graph = _load_graph()
     container, c_nodes, c_edges, _, _ = _resolve_container(graph, scope)
     nodes = {n["id"]: n for n in c_nodes}
@@ -317,7 +376,13 @@ def op_export_task(node_id: str, scope: str = "") -> str:
         if scope:
             keys.add(scope)
         active = _active_facts(rec)
-        task["global_facts"] = [_fact_line(f, show_scope=False) for f in active if _is_global(f)]
+        kept_globals, hidden_globals = _fit_global_facts(rec)
+        task["global_facts"] = [_fact_line(f, show_scope=False) for f in kept_globals]
+        if hidden_globals:
+            task["global_facts_omitted"] = (
+                f"{hidden_globals} 条 global 事实超出预算未内联；arch facts --all 查看，"
+                "或用 arch rescope 收窄作用域"
+            )
         task["node_facts"] = [_fact_line(f) for f in active if not _is_global(f) and _matches(f, keys)]
         task["graveyard"] = [_grave_line(g) for g in rec["graveyard"] if g["node"] == node_id]
         task["open_items"] = [
@@ -335,7 +400,25 @@ def op_export_task(node_id: str, scope: str = "") -> str:
         task["records_hint"] = NOT_MIGRATED_HINT
     refs = _node_state(node)["refs"]
     if refs:
-        task["ref_sections"] = [_resolve_ref(r) for r in refs]
+        cap = 0 if full else DEFAULT_EXPORT_TASK_CHAR_LIMIT
+        items = []
+        inlined = 0
+        for ref in refs:
+            item = _resolve_ref(ref)
+            size = len(item.get("content") or "")
+            if cap and size and inlined + size > cap:
+                item = {
+                    "ref": ref,
+                    "note": (
+                        f"未内联：本卡引用内容已达聚合上限 {cap} 字符（此前已内联 {inlined} 字符）。"
+                        "请按路径自行读取该章节；确需全部内联用 arch export-task --full"
+                    ),
+                }
+            else:
+                inlined += size
+            items.append(item)
+        task["ref_sections"] = items
+        task["ref_budget"] = {"inlined_chars": inlined, "limit": cap or "unlimited"}
     return json.dumps(task, indent=2, ensure_ascii=False)
 
 

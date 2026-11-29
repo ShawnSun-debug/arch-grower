@@ -45,6 +45,10 @@ MAX_UNFOLDED_SOLID = 7
 DEFAULT_GLOBAL_FACT_LIMIT = 3000   # characters of active `global` facts before warning
 REF_WHOLE_FILE_LIMIT = 4000        # a ref without '#section' is inlined only when this small
 REF_SECTION_LIMIT = 20000          # longest inlined ref section in an export-task
+DEFAULT_FOCUS_CHAR_LIMIT = 8000    # focus output is trimmed past this (`arch focus --full` skips)
+DEFAULT_EXPORT_TASK_CHAR_LIMIT = 30000  # total inlined ref content across one task card
+FOCUS_NEIGHBOR_LIMIT = 12          # 1-Hop neighbours listed before the rest are counted
+FOCUS_FOG_LIMIT = 8                # fog backlog entries listed in a focus slice
 
 TOPOLOGIES = ("pipeline", "star", "ring")
 EDGE_KINDS = ("primary", "feedback", "bidirectional")
