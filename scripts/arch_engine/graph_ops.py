@@ -193,10 +193,12 @@ def op_bootstrap(target_dir: str = "") -> str:
     src_scripts = Path(__file__).resolve().parent.parent
     dst_scripts = Path(target_dir).resolve() if target_dir else (ARCH_DIR / "scripts").resolve()
 
-    if src_scripts.resolve() == dst_scripts:
+    if src_scripts.resolve() == dst_scripts.resolve():
         return (
-            f"CLI 脚本已内置在当前项目目录：{dst_scripts}（版本 {ENGINE_VERSION}），"
-            f"可直接运行 python3 .arch/scripts/arch_cli.py。"
+            f"当前运行的引擎就是 {dst_scripts} 自身，没有可复制的来源，本次未做任何改动。\n"
+            "要更新内嵌引擎，请改用技能目录里的 CLI（不是内嵌那份）：\n"
+            f"  python <SKILL_DIR>/scripts/arch_cli.py bootstrap --out {ARCH_DIR.parent.resolve()}\n"
+            f"（当前引擎版本 {ENGINE_VERSION}）"
         )
 
     dst_scripts.mkdir(parents=True, exist_ok=True)
