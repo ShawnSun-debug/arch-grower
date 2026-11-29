@@ -54,7 +54,7 @@ arch patch --in "$SCOPE" --ops '[
 - 不能创建、修改或删除子系统节点，也不能改端口 / 溯源。这些只能通过 `fold` / `promote` / `unfold` 完成。
 - 无论 `ARCH_INVARIANTS` 怎么设置，`patch` 都会强制做结构校验。例如删掉子系统的入口子节点会被拒绝，错误中会带 `[GraphInvariant:I7]`。
 
-**结构校验**：每次写图前，引擎都会检查图结构是否完整（ID 唯一、连线端点存在、端口与溯源可解析等）。语义命令触发 `[GraphInvariant:Ix]` 时，说明是引擎内部错误，不是用户输入有问题：保留报错原文，用 `arch fork` 回退到上一个快照。环境变量 `ARCH_INVARIANTS=off|warn|strict` 控制普通命令的处理方式，默认 `warn`，只打印告警、仍然写入。
+**结构校验**：每次写图前，引擎都会检查图结构是否完整（ID 唯一、连线端点存在、端口与溯源可解析等）。语义命令触发 `[GraphInvariant:Ix]` 时，说明是引擎内部错误，不是用户输入有问题：先跑 `arch doctor` 看完整违规与修复命令，用 `arch fork` 回退到上一个快照。环境变量 `ARCH_INVARIANTS=off|warn|strict` 控制普通命令的处理方式，默认 `strict`：发现硬违规即拒绝写入；`warn` 只打印告警、仍然写入，仅在明确知道后果时使用。
 
 ## 4. 记录维护
 

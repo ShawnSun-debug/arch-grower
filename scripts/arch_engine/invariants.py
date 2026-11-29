@@ -9,9 +9,15 @@ Soft ones (`warning`) are tolerated states worth surfacing (stale bookkeeping,
 a preset tightened after the fact).
 
 `ARCH_INVARIANTS` controls enforcement in `_save_graph`:
-    off     skip the check
-    warn    print violations to stderr, still write (default)
-    strict  raise ArchEngineError on any hard violation, nothing is written
+    off     skip the check (fast tests, deliberate rebuilds)
+    warn    print violations to stderr, still write
+    strict  raise ArchEngineError on any hard violation, nothing is written (default)
+
+`strict` is the default because a persisted broken graph is worse than a refused
+write: the next command dies on a bare JSONDecodeError far from the real cause,
+and the bad graph has already been snapshotted. Run `arch doctor` to see every
+violation with the command that repairs it; `ARCH_INVARIANTS=warn` still exists
+as an explicit escape hatch (unknown values also fall back to `strict`).
 
 Depends only on `common` constants, so `common._save_graph` can import it.
 """
@@ -200,8 +206,8 @@ def validate_graph(graph: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None) 
 
 
 def invariants_mode() -> str:
-    mode = os.environ.get("ARCH_INVARIANTS", "warn").strip().lower()
-    return mode if mode in MODES else "warn"
+    mode = os.environ.get("ARCH_INVARIANTS", "strict").strip().lower()
+    return mode if mode in MODES else "strict"
 
 
 def enforce(
@@ -219,8 +225,9 @@ def enforce(
         raise ArchEngineError(
             "图结构校验失败，本次修改未写入：\n  - "
             + "\n  - ".join(str(v) for v in errors)
-            + "\nJIT 指令：这是引擎内部错误，不是用户输入问题。请保留以上信息并反馈；"
-            "可先用 arch fork 回退到上一个快照。"
+            + "\nJIT 指令：这是引擎内部错误，不是用户输入问题。先跑 arch doctor 查看完整违规及"
+            "各自对应的修复命令；需要保留现场时用 arch fork 回退到上一个快照。"
+            "确实要放行本次修改，可临时设 ARCH_INVARIANTS=warn。"
         )
     for v in violations:
         sys.stderr.write(f"{v} ({v.severity})\n")

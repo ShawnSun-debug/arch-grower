@@ -156,7 +156,7 @@ class Container:                      # root 或 super_node 的内部，统一�
 
 **已落地**
 - `scripts/arch_engine/invariants.py`：实现 `validate_graph` / `enforce`；`_save_graph` 写盘前调用（延迟导入，避免循环依赖）。
-- `ARCH_INVARIANTS=off|warn|strict`，默认 `warn`，输出到 stderr（MCP 协议走 stdout，所以不能打到 stdout）。`tests/test_arch_cli.py` 默认使用 `strict`。
+- `ARCH_INVARIANTS=off|warn|strict`，默认 `strict`（0.2.x 起；此前观察期为 `warn`），输出到 stderr（MCP 协议走 stdout，所以不能打到 stdout）。`tests/test_arch_cli.py` 默认使用 `strict`。
 - `tests/test_invariants.py`：23 个用例，覆盖每条不变式的正反两面、三种模式，以及"strict 下坏图不落盘"。
 - `tests/fuzz_ops.py`：随机操作序列模糊测试，可确定性回放（不在 unittest 自动发现范围内）。
 
@@ -206,7 +206,7 @@ class Container:                      # root 或 super_node 的内部，统一�
 - 对 agent 的接口：原有命令的名称、参数、输出文案不变；唯一新增的命令是 `patch`。✅
 
 **未做 / 遗留**
-- `ARCH_INVARIANTS` 仍默认 `warn`。按原计划应先观察一个版本再改为默认 `strict`。
+- ~~`ARCH_INVARIANTS` 仍默认 `warn`。按原计划应先观察一个版本再改为默认 `strict`。~~ **已解决**：`arch doctor` 落地后（improvement-roadmap R4）默认值已翻成 `strict`，`warn` 保留为显式逃生阀。
 - I8（parent_ports）、I11（深度）仍是软告警：旧引擎写出的图可能已经带着失效端口，升级为硬错误会锁死这些项目的写操作。
 - 视图层（`views.py`）仍直接读取原始列表，只读不写，不在本次范围内。
 

@@ -20,7 +20,7 @@ os.environ.setdefault("ARCH_SHADOW", "off")
 
 import arch_cli  # noqa: E402
 from arch_engine import ArchEngineError  # noqa: E402
-from arch_engine.invariants import enforce, validate_graph  # noqa: E402
+from arch_engine.invariants import enforce, invariants_mode, validate_graph  # noqa: E402
 
 
 def node(nid, status="solid", **kw):
@@ -179,6 +179,18 @@ class EnforceModeTest(unittest.TestCase):
     def test_off_skips(self):
         with mock.patch.dict(os.environ, {"ARCH_INVARIANTS": "off"}):
             enforce(self.bad())
+
+    def test_default_mode_is_strict(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ARCH_INVARIANTS", None)
+            self.assertEqual(invariants_mode(), "strict")
+            with self.assertRaises(ArchEngineError) as ctx:
+                enforce(self.bad())
+        self.assertIn("arch doctor", str(ctx.exception))
+
+    def test_unknown_value_falls_back_to_strict(self):
+        with mock.patch.dict(os.environ, {"ARCH_INVARIANTS": "warm"}):
+            self.assertEqual(invariants_mode(), "strict")
 
 
 class SaveGraphGateTest(unittest.TestCase):
