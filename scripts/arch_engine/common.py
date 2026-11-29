@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -450,7 +451,16 @@ def _atomic_write(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
-        os.replace(tmp, path)
+        # Windows 上目标文件可能被另一个进程短暂占用，os.replace 会抛 WinError 5；
+        # 这属于瞬态竞争，重试几次通常就好，真正的覆盖风险由 _write_graph 的 rev 校验挡。
+        for attempt in range(6):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.02)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -459,32 +469,71 @@ def _atomic_write(path: Path, text: str) -> None:
         raise
 
 
+def _graph_write_lock(timeout: float = 5.0) -> Dict[str, Any]:
+    """跨进程互斥锁（O_EXCL 锁文件）。覆盖「读 rev → 校验 → rename」这段临界区。
+
+    纯 CAS 是 TOCTOU：两个进程可以同时读完 rev、同时认为自己是基于最新版本。
+    锁把检查与写入串起来，第二个进程进锁后必然看到新的 rev。
+    """
+    lock_path = GRAPH_FILE.parent / (GRAPH_FILE.name + ".lock")
+    deadline = time.time() + timeout
+    while True:
+        try:
+            fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            return {"fd": fd, "path": lock_path}
+        except FileExistsError:
+            try:
+                if time.time() - lock_path.stat().st_mtime > 10:  # 崩溃残留的陈旧锁
+                    lock_path.unlink()
+                    continue
+            except OSError:
+                pass
+            if time.time() > deadline:
+                raise ArchEngineError("另一个进程正在写图（等待 5 秒仍未获锁），请稍后重试")
+            time.sleep(0.01)
+
+
+def _release_graph_lock(lock: Dict[str, Any]) -> None:
+    try:
+        os.close(lock["fd"])
+    except OSError:
+        pass
+    try:
+        os.unlink(lock["path"])
+    except OSError:
+        pass
+
+
 def _write_graph(data: Dict[str, Any]) -> None:
     """Write graph.json as is. Callers must have validated it (see kernel.GraphTx).
 
     写入前做一次乐观锁校验：data 里带 `_expected_rev` 时它必须与磁盘上的 rev 一致，
     否则说明另一个进程先改过图，本次写入会静默丢掉对方的修改——直接拒绝。
+    「读 rev → 校验 → rename」整体在跨进程锁内完成，避免检查通过后又被插队。
     """
     payload = dict(data)
     expected = payload.pop("_expected_rev", None)
-    on_disk = 0
-    if GRAPH_FILE.exists():
-        try:
-            on_disk = int(json.loads(GRAPH_FILE.read_text(encoding="utf-8-sig")).get("rev", 0))
-        except (ValueError, OSError):
-            on_disk = 0
-    if expected is not None and int(expected) != on_disk:
-        forced = os.environ.get("ARCH_FORCE_WRITE", "").strip().lower() in ("1", "true", "on", "yes")
-        if not forced:
+    forced = os.environ.get("ARCH_FORCE_WRITE", "").strip().lower() in ("1", "true", "on", "yes")
+    lock = _graph_write_lock()
+    try:
+        on_disk = 0
+        if GRAPH_FILE.exists():
+            try:
+                on_disk = int(json.loads(GRAPH_FILE.read_text(encoding="utf-8-sig")).get("rev", 0))
+            except (ValueError, OSError):
+                on_disk = 0
+        if expected is not None and int(expected) != on_disk and not forced:
             raise ArchEngineError(
                 f"图已被其他进程修改（rev {expected} → {on_disk}），本次写入已放弃。\n"
                 "JIT 指令：直接重跑本命令即可基于最新图重算；"
                 "确认要强制覆盖时设 ARCH_FORCE_WRITE=1（会丢掉对方的修改）。"
             )
-    if not payload.get("version"):
-        payload["version"] = SCHEMA_VERSION
-    payload["rev"] = on_disk + 1
-    _atomic_write(GRAPH_FILE, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        if not payload.get("version"):
+            payload["version"] = SCHEMA_VERSION
+        payload["rev"] = on_disk + 1
+        _atomic_write(GRAPH_FILE, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+    finally:
+        _release_graph_lock(lock)
 
 
 def _load_config_if_any() -> Optional[Dict[str, Any]]:

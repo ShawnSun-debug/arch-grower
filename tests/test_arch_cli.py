@@ -3047,6 +3047,53 @@ class DoctorFixTest(EngineTestCase):
         self.assertEqual(scopes["GT-99"], ["ghost_a", "ghost_b"])
 
 
+class MultiProcessWriteTest(EngineTestCase):
+    """两个真实进程同时写图：结果必须要么都保留，要么有人明确报冲突。"""
+
+    def test_concurrent_add_node_never_silently_loses(self) -> None:
+        import subprocess
+        import sys
+
+        scripts_dir = str(Path(arch_cli.__file__).resolve().parent)
+        Path("worker.py").write_text(
+            "import sys, time\n"
+            "from pathlib import Path\n"
+            f"sys.path.insert(0, {scripts_dir!r})\n"
+            "while not Path('go').exists():\n"
+            "    time.sleep(0.001)\n"
+            "from arch_engine import op_add_node\n"
+            "try:\n"
+            "    op_add_node(sys.argv[1], sys.argv[1], 'spec', status='solid', after_node='core_transform')\n"
+            "    print('OK')\n"
+            "except Exception as exc:\n"
+            "    print('ERR', exc)\n",
+            encoding="utf-8",
+        )
+        for round_index in range(5):
+            tags = [f"alpha{round_index}", f"beta{round_index}"]
+            procs = [
+                subprocess.Popen(
+                    [sys.executable, "worker.py", tag],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                for tag in tags
+            ]
+            Path("go").write_text("", encoding="utf-8")
+            outputs = [proc.communicate(timeout=60)[0] or "" for proc in procs]
+            Path("go").unlink()
+            graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+            present = {node["id"] for node in graph["nodes"]} & set(tags)
+            combined = "\n".join(outputs)
+            self.assertNotEqual(present, set(), f"两个进程都没写成功：{combined}")
+            if len(present) < 2:
+                # 允许失败，但必须有人明确报错（CAS 冲突或 Windows 文件占用），不能静默丢数据。
+                self.assertIn("ERR", combined, f"静默丢失了一次写入：{combined}")
+
+
 class FocusNextRoundHintTest(EngineTestCase):
     """focus 末尾的下一轮建议：只摆事实，且洞为空时要给落地提示。"""
 
