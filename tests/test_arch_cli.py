@@ -1920,6 +1920,18 @@ class McpProtocolTest(unittest.TestCase):
         self.assertEqual(resp["id"], 7)
         self.assertEqual(resp["result"], {})
 
+    def test_missing_required_argument_names_tool_and_field(self) -> None:
+        [resp] = self._serve(
+            '{"jsonrpc":"2.0","id":3,"method":"tools/call",'
+            '"params":{"name":"arch_collapse","arguments":{"node_id":"core_transform"}}}\n'
+        )
+
+        text = resp["result"]["content"][0]["text"]
+        self.assertTrue(resp["result"]["isError"])
+        self.assertIn("arch_collapse", text)
+        self.assertIn("label", text)
+        self.assertNotIn("Internal Error", text, "不该把 KeyError 的内部信息暴露给调用方")
+
     def test_malformed_frame_answers_with_parse_error(self) -> None:
         responses = self._serve(
             'not json at all\n{"jsonrpc":"2.0","id":9,"method":"ping"}\n'

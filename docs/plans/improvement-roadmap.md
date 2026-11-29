@@ -93,7 +93,7 @@
 | :--- | :--- | :--- | :--- | :-- |
 | **M1** | **坏 JSON 帧静默丢弃**。**实测** 8 个请求只回 7 个，坏帧没有 `-32700` 响应 → 客户端永久等待 | `arch_mcp.py:812-815` | **已完成**：坏帧回 -32700（id 为 null），不再静默丢弃；新增 `McpProtocolTest` | 已完成 |
 | **M2** | **没有 `ping`**。**实测** 返回 `-32601 Method not found: ping`，而 MCP 要求 ping 返回空结果 → 客户端健康检查可能判死 | `arch_mcp.py:867-868` | **已完成**：`ping` 返回空 result，不再落到 -32601 | 已完成 |
-| **M3** | **缺参报错不可用**。**实测** 缺 `label` 时返回 `Internal Error: 'label'`（KeyError 的 repr），没有工具名、没有必填项 | `arch_mcp.py:859-866`、`:606-618` | 按 `inputSchema` 预校验，给出可操作错误 | 1d |
+| **M3** | **缺参报错不可用**。**实测** 缺 `label` 时返回 `Internal Error: 'label'`（KeyError 的 repr），没有工具名、没有必填项 | `arch_mcp.py:859-866`、`:606-618` | **已完成**：`inputSchema.required` 本来就在，只是派发时没用。现在派发前预校验，报「工具 X 缺少必填参数：a, b」并列出全部必填项。实测 `arch_collapse` 只给 `node_id` → 明确点出 `label, spec` | 已完成 |
 | **M4** | **`inputSchema` 必填项不全**：`arch_open` 只 required `action`（add 还需 question/kind/owner）；`commit_node` 只 required `node_id`（实际需要 file_path） | `arch_mcp.py:353-370`、`:494-508` | 条件 required / `oneOf` | 0.5d |
 | **M5** | **错误文本泄漏 CLI 语法**：MCP 调用者被告知用 `--file-path`、`arch config --mode advanced`，这些在 MCP 里跑不通 | `graph_ops.py:446`、`:402`、`arch_mcp.py:851-858` | 错误里给 MCP 工具名 + 参数 | 0.5d |
 | **M6** | **配置文件损坏 → 整个 MCP 进程死**。**实测** `config.json=[]` 时第一帧 `tools/list` 无响应、进程 `rc=1`。根因比"没包 try"更窄：`_project_mode` 只捕 `ValueError`（解析失败），而 `[]` 是**合法 JSON**，`raw.get` 抛 `AttributeError` 后直接冲出 `serve_stdio` 的 `for` | `arch_mcp.py:883`、`:888`、`common.py:204-213` | **已完成**：`_read_config_raw` 永不抛且保证返回 dict（供 `tools/list` 用）；`_load_config` 改抛可操作错误（点明是顶层类型问题 + 删除即可回落默认）；`_load_config_if_any` 不再吞掉损坏（写入按项目配置校验，不再静默按默认值）；`tools/list`/`mode_before`/非对象帧各自兜底。`arch doctor` 新增「配置：损坏」体检。实测损坏后连发两帧仍全部应答 | 已完成 |

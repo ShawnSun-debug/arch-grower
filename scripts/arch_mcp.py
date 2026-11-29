@@ -8,7 +8,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 # Ensure the sibling arch_engine package is importable regardless of working directory
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -604,7 +604,35 @@ def _tools_for_mode(mode: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _tool_spec(name: str) -> Optional[Dict[str, Any]]:
+    for spec in TOOLS:
+        if spec.get("name") == name:
+            return spec
+    return None
+
+
+def _check_required_args(name: str, args: Dict[str, Any]) -> None:
+    """Missing required arguments must name the tool and the field.
+
+    `args["label"]` used to raise KeyError, which the generic handler rendered
+    as `Internal Error: 'label'` — no tool name, no hint that the value belongs
+    to the schema the client already received.
+    """
+    spec = _tool_spec(name)
+    if spec is None:
+        return
+    required = (spec.get("inputSchema") or {}).get("required") or []
+    missing = [key for key in required if args.get(key) in (None, "")]
+    if missing:
+        raise engine.ArchEngineError(
+            f"工具 {name} 缺少必填参数：{', '.join(missing)}。\n"
+            f"该工具的必填项：{', '.join(required)}。"
+            "完整字段与取值说明见 tools/list 返回的 inputSchema。"
+        )
+
+
 def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
+    _check_required_args(name, args)
     _require_command(_command_of(name))
     if name == "arch_bootstrap":
         return engine.op_bootstrap(args.get("target_dir", ""))
