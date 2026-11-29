@@ -195,6 +195,67 @@ def _compact_node(node: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _next_round_hint(
+    nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], target_id: str, rec: Dict[str, Any]
+) -> List[str]:
+    """下一轮建议：只摆事实（距离、spec 空缺、未决词、卡开发待办），不替模型做判断。"""
+    holes = [n for n in nodes if n.get("status") == "hole"]
+    if not holes:
+        return [
+            "",
+            "=== 下一轮建议 ===",
+            "当前作用域无待定节点：可 export-task 落地已定节点，或 add-node --status fog 发散新方向。",
+        ]
+    adj: Dict[str, set] = {n["id"]: set() for n in nodes}
+    for edge in edges:
+        a, b = edge.get("from"), edge.get("to")
+        if a in adj and b in adj:
+            adj[a].add(b)
+            adj[b].add(a)
+    dist: Dict[str, int] = {target_id: 0}
+    queue = [target_id] if target_id in adj else []
+    while queue:
+        cur = queue.pop(0)
+        for nxt in adj.get(cur, ()):
+            if nxt not in dist:
+                dist[nxt] = dist[cur] + 1
+                queue.append(nxt)
+
+    marks_of_interest = ("待定", "待确认", "待定义", "暂不", "或者", "TBD", "?", "？")
+    records = rec or {}
+    open_items = [o for o in records.get("open_items") or [] if o.get("status") != "resolved"]
+    ranked = sorted(holes, key=lambda n: (dist.get(n["id"], 999), n["id"]))
+    lines = ["", "=== 下一轮建议 ===", "按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序："]
+    def _scopes_of(item: Dict[str, Any]) -> List[str]:
+        raw = item.get("scope")
+        if isinstance(raw, str):
+            return [raw]
+        return list(raw) if isinstance(raw, list) else []
+
+    for idx, node in enumerate(ranked[:3], 1):
+        spec = (node.get("spec") or "").strip()
+        bits: List[str] = []
+        if node["id"] not in dist:
+            bits.append("与焦点不连通")
+        if not spec:
+            bits.append("spec 为空")
+        else:
+            hits = [m for m in marks_of_interest if m in spec]
+            if hits:
+                bits.append("未决词：" + "、".join(hits))
+        blocking = [o for o in open_items if node["id"] in _scopes_of(o) and o.get("blocking")]
+        if blocking:
+            bits.append(f"{len(blocking)} 条卡开发的待办未结")
+        suffix = f"（{'；'.join(bits)}）" if bits else ""
+        lines.append(f"  {idx}. {node['id']}「{node.get('label', '')}」{suffix}")
+    top = ranked[0]
+    lines.append(
+        f"建议先讨论 '{top['id']}'：问清后 collapse 固化；需要用户决定但暂时定不下来的，"
+        f"open add --kind decision --blocking 挂起。"
+    )
+    return lines
+
+
 def _apply_focus_budget(out: List[str], full: bool, budget: int) -> str:
     """Cut the slice at a line boundary once it passes the character budget.
 
@@ -376,6 +437,7 @@ def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = Fal
         more = "" if len(shown_keys) == len(key_list) else f" 等 {len(key_list)} 个作用域"
         out.append(f"=== 相关记录（作用域：{', '.join(shown_keys)}{more}）===")
         out += _related_records(rec, keys)
+    out.extend(_next_round_hint(c_nodes, c_edges, tid, rec))
     return _apply_focus_budget(out, full, budget)
 
 

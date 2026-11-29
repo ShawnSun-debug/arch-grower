@@ -2834,6 +2834,31 @@ class DocsCommandSurfaceTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
 
+class FocusNextRoundHintTest(EngineTestCase):
+    """focus 末尾的下一轮建议：只摆事实，且洞为空时要给落地提示。"""
+
+    def test_lists_holes_with_undecided_marks(self) -> None:
+        out = arch_cli.op_focus("entry_input")
+        self.assertIn("=== 下一轮建议 ===", out)
+        self.assertIn("entry_input", out)
+        self.assertIn("grilling.md", out)
+        self.assertIn("未决词", out)  # 骨架 spec 里含「待定」
+
+    def test_flags_blocking_open_item(self) -> None:
+        arch_cli.op_open_add(
+            question="识别精度靠什么保证", kind="decision", owner="user", blocking=True, scope="core_transform"
+        )
+        out = arch_cli.op_focus("core_transform")
+        self.assertIn("卡开发的待办未结", out)
+
+    def test_says_so_when_no_holes(self) -> None:
+        arch_cli.op_collapse("entry_input", "拍照上传", "拍照上传小票", node_type="input", stage="S1")
+        arch_cli.op_collapse("core_transform", "云 OCR", "调用云 OCR")
+        arch_cli.op_collapse("final_output", "月度报表", "聚合支出", node_type="output")
+        out = arch_cli.op_focus("core_transform")
+        self.assertIn("无待定节点", out)
+
+
 class OnboardingSmokeTest(EngineTestCase):
     """README 新手剧本必须端到端跑通：引擎改参数时先坏的往往是教程。"""
 

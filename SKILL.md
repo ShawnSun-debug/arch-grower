@@ -51,7 +51,7 @@ MCP 宿主走 stdio 服务端，不拼命令行：`command` 用 `python3`，`arg
 ## 主循环
 
 1. **初始化**：`init` 生成带 3 个待定节点（🟡）的流水线骨架。
-2. **每轮先对齐、再给权衡**：先取当前焦点的 1-Hop 切片（🟢 已定 / 🟡 待定 / ⚪ 储备），按 `references/grilling.md` 问清该节点的需求边界，再给出**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。需要全局时 `export-ui` 导出看板并给出路径。
+2. **每轮先对齐、再给权衡**：先取当前焦点的 1-Hop 切片（🟢 已定 / 🟡 待定 / ⚪ 储备），按 `references/grilling.md` 问清该节点的需求边界，再给出**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。`focus` 末尾的「下一轮建议」已按距离排好候选洞，并标出 spec 未决词与卡开发的待办，照着选即可。需要全局时 `export-ui` 导出看板并给出路径。
 3. **用户确认后**：`collapse` 固化节点规范；补连线 `connect`（`--kind feedback` 表示回流）、移除 `disconnect`、改契约 `set-edge-contract`；发散想法 `add-node --status fog`，下线已有节点 `deactivate`（无法缝合时引擎留占位节点），需要时 `activate` 接回。新节点可带 `--stage`、`--role entry|exit`。
 4. **贯通之后才升级**：出现折叠/子系统相关护栏告警、系统本质是星形或环形、或返回 `[ADVANCED_MODE_REQUIRED]` 时，先读 `references/advanced.md`，向用户说明理由，同意后 `config --mode advanced`。不要为"以后可能用到"提前升级。
 
