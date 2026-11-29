@@ -2821,7 +2821,8 @@ class DocsCommandSurfaceTest(unittest.TestCase):
         self.assertGreater(len(commands), 10, "命令面解析失败会让这条测试变成空转")
 
         problems = []
-        for doc in ("SKILL.md", "README.md"):
+        docs = ["SKILL.md", "README.md", *sorted(str(p) for p in Path("references").glob("*.md"))]
+        for doc in docs:
             path = Path(doc)
             if not path.exists():
                 continue
@@ -2831,6 +2832,49 @@ class DocsCommandSurfaceTest(unittest.TestCase):
                     problems.append(f"{doc}: 文档提到 `arch {name}`，但 CLI 没有这个命令")
 
         self.assertEqual(problems, [], "\n".join(problems))
+
+
+class OnboardingSmokeTest(EngineTestCase):
+    """README 新手剧本必须端到端跑通：引擎改参数时先坏的往往是教程。"""
+
+    def test_readme_quickstart_runs_end_to_end(self) -> None:
+        arch_cli.op_collapse(
+            "entry_input", "拍照上传", "小程序拍照上传", out_contract="JPEG 小票图", node_type="input", stage="S1"
+        )
+        arch_cli.op_collapse("core_transform", "本地 Tesseract OCR", "端侧识别")
+        arch_cli.op_reset_node("core_transform", "识别率不足，改用云 OCR")
+        arch_cli.op_collapse("core_transform", "云 OCR 识别", "调用云 OCR")
+        arch_cli.op_add_node(
+            "llm_extract",
+            "LLM 结构化抽取",
+            "抽取金额商户",
+            status="solid",
+            after_node="core_transform",
+            before_node="final_output",
+            contract="OCR 原文",
+        )
+        arch_cli.op_add_node(
+            "categorize",
+            "自动分类",
+            "规则优先",
+            status="solid",
+            after_node="llm_extract",
+            before_node="final_output",
+            contract="{amount}",
+        )
+        arch_cli.op_set_edge_contract("categorize", "final_output", "带类别的交易记录")
+        arch_cli.op_collapse("final_output", "月度报表", "聚合支出", node_type="output")
+        arch_cli.op_add_node(
+            "budget_alert", "超支提醒", "待定", after_node="final_output", contract="月度合计"
+        )
+        arch_cli.op_verify("热敏纸小票常褪色", "上传前必须本地裁剪")
+
+        focus = arch_cli.op_focus("entry_input")
+        self.assertIn("entry_input", focus)
+        card = arch_cli.op_export_task("categorize")
+        self.assertIn("categorize", card)
+        out = arch_cli.op_export_ui()
+        self.assertTrue(Path(".arch/dashboard.html").exists(), out)
 
 
 class BootstrapSelfContainedTest(EngineTestCase):
