@@ -855,6 +855,26 @@ def _send_error(msg_id: Any, code: int, message: str) -> None:
     sys.stdout.flush()
 
 
+_MCP_SYNTAX_NOTE = (
+    "\n\n（以上是 CLI 写法。你走的是 MCP：把 `arch <命令>` 换成工具 `arch_<命令>`，"
+    "把 `--flag value` 换成 arguments 里的下划线字段，"
+    '例如 `--max-depth 4` → `{"max_depth": 4}`。）'
+)
+
+
+def _mcp_error_text(exc: BaseException) -> str:
+    """Add a CLI→MCP translation note when the error tells the caller to run a command.
+
+    Engine messages are written once for both surfaces, so they name the CLI.
+    Hand-rewriting the ~30 of them invites drift; translating at the boundary
+    keeps the two surfaces honest as messages change.
+    """
+    text = str(exc)
+    if "arch " in text and "--" in text and "MCP" not in text:
+        return text + _MCP_SYNTAX_NOTE
+    return text
+
+
 def _configure_stdio() -> None:
     """JSON-RPC over stdio is UTF-8 by specification.
 
@@ -943,7 +963,7 @@ def serve_stdio() -> None:
                 _send_response(
                     msg_id,
                     {
-                        "content": [{"type": "text", "text": str(exc)}],
+                        "content": [{"type": "text", "text": _mcp_error_text(exc)}],
                         "isError": True,
                     },
                 )

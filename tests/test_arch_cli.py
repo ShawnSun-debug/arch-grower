@@ -1920,6 +1920,19 @@ class McpProtocolTest(unittest.TestCase):
         self.assertEqual(resp["id"], 7)
         self.assertEqual(resp["result"], {})
 
+    def test_cli_flavored_error_gets_a_translation_note(self) -> None:
+        text = arch_mcp._mcp_error_text(
+            arch_cli.ArchEngineError("JIT 指令：运行 arch config --max-depth 4。")
+        )
+
+        self.assertIn("MCP", text)
+        self.assertIn("max_depth", text)
+
+    def test_error_without_cli_syntax_is_left_alone(self) -> None:
+        text = arch_mcp._mcp_error_text(arch_cli.ArchEngineError("节点 'x' 不存在。"))
+
+        self.assertEqual(text, "节点 'x' 不存在。")
+
     def test_missing_required_argument_names_tool_and_field(self) -> None:
         [resp] = self._serve(
             '{"jsonrpc":"2.0","id":3,"method":"tools/call",'
