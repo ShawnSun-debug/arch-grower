@@ -284,6 +284,11 @@ def main() -> None:
     p_exp_ui = sub.add_parser("export-ui", help="导出多拓扑交互式架构看板 HTML（支持子系统下钻）")
     p_exp_ui.add_argument("--out", default="")
 
+    p_serve = sub.add_parser("serve", help="启动本地活看板：浏览器常开，图一变自动刷新（只允许本机地址）")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
+
     p_deact = sub.add_parser(
         "deactivate", help="将活跃节点下线并移入战争迷雾区：简单链路自动缝合旁路，否则留空白节点占位"
     )
@@ -540,6 +545,10 @@ def main() -> None:
             )
         elif args.cmd == "export-ui":
             print(op_export_ui(args.out))
+        elif args.cmd == "serve":
+            from arch_engine.serve import serve as serve_dashboard
+
+            serve_dashboard(host=args.host, port=args.port, open_browser=not args.no_open)
         elif args.cmd == "deactivate":
             print(
                 op_deactivate_node(

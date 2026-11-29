@@ -10,10 +10,14 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from collections import Counter
 from pathlib import Path
 from unittest import mock
@@ -427,8 +431,16 @@ class ExportUiTest(EngineTestCase):
 
     def test_dashboard_is_self_contained(self) -> None:
         page = self.export()
-        self.assertNotIn("__ARCH_", page)
+        self.assertNotIn("__ARCH_TITLE__", page)
+        self.assertNotIn("__ARCH_DATA__", page)
+        self.assertNotIn("__ARCH_LIVE_INJECT__", page)
         self.assertNotRegex(page, r"(src|href)=\"https?://")
+
+    def test_live_globals_survive_placeholder_substitution(self) -> None:
+        """占位符替换不能吃掉 JS 里的 window.__ARCH_LIVE__：它曾把脚本变成 window. 。"""
+        page = self.export()
+        self.assertIn("window.__ARCH_LIVE__", page)
+        self.assertIn("function archPoll(", page)
 
     def test_node_text_cannot_break_out_of_the_data_script(self) -> None:
         arch_cli.op_collapse("entry_input", "</script><script>alert(1)</script>", "a < b && c")
@@ -3362,6 +3374,67 @@ class CorruptConfigTest(EngineTestCase):
 
         self.assertIn("配置：损坏", out)
         self.assertIn("删除 .arch/config.json", out)
+
+
+class ServeTest(unittest.TestCase):
+    """活看板 HTTP 面：/api/data 只读，/api/node-state 只改实现状态与验证。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from http.server import ThreadingHTTPServer
+
+        from arch_engine.serve import make_handler
+
+        cls._cwd = os.getcwd()
+        cls._tmp = tempfile.mkdtemp(prefix="arch-serve-")
+        os.chdir(cls._tmp)
+        arch_cli.op_init("看板服务测试")
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler("127.0.0.1", 0))
+        cls.port = int(cls.httpd.server_address[1])
+        cls._thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls._thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        os.chdir(cls._cwd)
+        shutil.rmtree(cls._tmp, ignore_errors=True)
+
+    def _url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def _get_json(self, path: str) -> dict:
+        with urllib.request.urlopen(self._url(path), timeout=5) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _post_json(self, path: str, payload: dict) -> tuple:
+        req = urllib.request.Request(
+            self._url(path),
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+
+    def test_api_data_has_rev_and_payload(self) -> None:
+        data = self._get_json("/api/data")
+        self.assertIsInstance(data.get("rev"), int)
+        self.assertIn("nodes", (data.get("payload") or {}).get("graph") or {})
+
+    def test_post_updates_node_impl(self) -> None:
+        status, body = self._post_json("/api/node-state", {"node": "core_transform", "impl": "building"})
+        self.assertEqual(status, 200)
+        self.assertIn("rev", body)
+        graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        node = next(item for item in graph["nodes"] if item["id"] == "core_transform")
+        self.assertEqual(node.get("impl"), "building")
+
+    def test_unknown_path_returns_404(self) -> None:
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            urllib.request.urlopen(self._url("/nope"), timeout=5)
+        self.assertEqual(ctx.exception.code, 404)
 
 
 if __name__ == "__main__":

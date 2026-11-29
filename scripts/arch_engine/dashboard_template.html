@@ -103,6 +103,24 @@
     font-size: 11.5px; font-weight: 500; line-height: 1.25; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  /* 详情面板里的状态编辑器（仅 serve 模式可用） */
+  .p-edit { margin-top: 14px; padding-top: 12px; border-top: 2px dashed var(--line); }
+  .p-edit-label { font-size: 11.5px; font-weight: 700; color: var(--muted); margin: 0 0 6px; }
+  .edit-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .st-btn {
+    padding: 4px 10px; font-size: 12px; font-weight: 650; cursor: pointer;
+    border: 2px solid var(--ink); border-radius: 8px; background: var(--surface); color: var(--ink);
+  }
+  .st-btn:hover { background: var(--fog-stripe); }
+  .st-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .p-note { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 9px;
+    font-size: 13px; font-weight: 600; z-index: 999; opacity: 0; pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  .toast.show { opacity: 1; }
   .node .dot {
     flex: none; width: 13px; height: 13px; border-radius: 50%;
     border: 2px solid var(--ink); background: var(--c);
@@ -353,6 +371,7 @@
 <aside id="panel" aria-live="polite"></aside>
 <div id="emptyState"><div class="card"><b>还没有可显示的架构图</b><br>这份模板需要由 <code>arch export-ui</code> 注入 <code>.arch/graph.json</code> 后再打开。</div></div>
 
+__ARCH_LIVE_INJECT__
 <script id="arch-data" type="application/json">__ARCH_DATA__</script>
 <script>
 (function () {
@@ -1710,6 +1729,60 @@
     });
     sec.appendChild(rows);
   }
+  function toast(text) {
+    var el = document.getElementById('toast');
+    if (!el) { el = h('div', 'toast'); el.id = 'toast'; document.body.appendChild(el); }
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(function () { el.classList.remove('show'); }, 1800);
+  }
+
+  // 看板只允许改实现状态与验证等级；结构编辑仍走 CLI / MCP，以免绕开校验。
+  function stateEditor(n) {
+    var box = h('div', 'p-edit');
+    var st = stateOf(n.id);
+    box.appendChild(h('div', 'p-edit-label', '实现状态（改动直接写回图）'));
+    var implRow = h('div', 'edit-row');
+    [['planned', '未开始'], ['building', '进行中'], ['built', '已完成']].forEach(function (it) {
+      var b = h('button', 'st-btn' + (st.impl === it[0] ? ' on' : ''), it[1]);
+      b.type = 'button';
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); pushNodeState(n.id, { impl: it[0] }); });
+      implRow.appendChild(b);
+    });
+    box.appendChild(implRow);
+    var vRow = h('div', 'edit-row');
+    [['none', '未验证'], ['unit', '单测'], ['api', '接口'], ['device', '真机']].forEach(function (it) {
+      var b = h('button', 'st-btn' + (st.verify === it[0] ? ' on' : ''), it[1]);
+      b.type = 'button';
+      b.addEventListener('click', function (ev) { ev.stopPropagation(); pushNodeState(n.id, { verify: it[0] }); });
+      vRow.appendChild(b);
+    });
+    box.appendChild(vRow);
+    if (!window.__ARCH_LIVE__) {
+      box.appendChild(h('div', 'p-note', '这是静态导出，只读；用 arch serve 打开就能在这里直接改。'));
+    }
+    return box;
+  }
+
+  function pushNodeState(id, patch) {
+    if (!window.__ARCH_LIVE__) { toast('静态导出为只读'); return; }
+    var payload = { node: id };
+    if (patch.impl) payload.impl = patch.impl;
+    if (patch.verify) payload.verify = patch.verify;
+    fetch('/api/node-state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+    }).then(function (res) {
+      if (!res.ok) { toast(res.data && res.data.error ? res.data.error : '保存失败'); return; }
+      toast('已保存');
+      archPoll(true);
+    }).catch(function () { toast('连不上看板服务'); });
+  }
+
   function copyText(text, btn) {
     function done(ok) { var t = btn.textContent; btn.textContent = ok ? '已复制' : '复制失败'; setTimeout(function () { btn.textContent = t; }, 1200); }
     function fallback() {
@@ -1776,6 +1849,7 @@
         idRow.appendChild(drill);
       }
       panel.appendChild(idRow);
+      panel.appendChild(stateEditor(n));
 
       var info = [STATUS_TEXT[n.status] || n.status, '类型 ' + (n.type || 'port')];
       if (n.role) info.push('角色 ' + n.role);
@@ -2107,6 +2181,40 @@
 
   renderScope(false);
   var initial = fromHash();
+  // 活看板：图 rev 变化就重载，缩放状态经 sessionStorage 续上。
+  function saveView() {
+    try {
+      sessionStorage.setItem('arch-view', JSON.stringify({ x: view.x, y: view.y, k: view.k }));
+    } catch (e) { /* 隐私模式等场景忽略 */ }
+  }
+
+  function restoreView() {
+    try {
+      var raw = sessionStorage.getItem('arch-view');
+      if (!raw) return;
+      var s = JSON.parse(raw);
+      if (s && typeof s.x === 'number' && typeof s.y === 'number' && typeof s.k === 'number') {
+        view.x = s.x; view.y = s.y; view.k = s.k;
+      }
+    } catch (e) { /* 忽略损坏的存档 */ }
+  }
+
+  function archPoll(force) {
+    if (!window.__ARCH_LIVE__ || archPoll._busy) return;
+    archPoll._busy = true;
+    fetch('/api/data').then(function (r) { return r.json(); }).then(function (d) {
+      archPoll._busy = false;
+      if (!d || typeof d.rev !== 'number') return;
+      if (force || d.rev !== window.__ARCH_REV__) { saveView(); location.reload(); }
+    }).catch(function () { archPoll._busy = false; });
+  }
+
+  if (window.__ARCH_LIVE__) {
+    restoreView();
+    apply();
+    setInterval(function () { archPoll(false); }, 1500);
+  }
+
   if (initial) selectDeep(initial);
 })();
 </script>

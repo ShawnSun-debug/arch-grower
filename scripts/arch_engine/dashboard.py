@@ -43,17 +43,17 @@ def _md_bullets(path: Path) -> List[str]:
     return [ln[2:].strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.startswith("- ")]
 
 
-def op_export_ui(out_path: str = "") -> str:
-    """Render the multi-topology dashboard from dashboard_template.html.
+def _payload_data(payload: Dict[str, Any]) -> str:
+    """JSON 内联进 <script>：转义 <, >, &，避免节点文字提前闭合标签。"""
+    return (
+        json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    )
 
-    The page is fully self-contained (no network). Graph data is embedded as
-    JSON inside <script type="application/json">, with <, > and & escaped so
-    node text can never close the script element.
-    """
+
+def build_payload() -> Dict[str, Any]:
+    """收集当前图、配置与记录，供静态导出与 `serve` 的 /api/data 共用。"""
     graph = _load_graph()
     cfg = _load_config()
-    target = Path(out_path).resolve() if out_path else (ARCH_DIR / "dashboard.html")
-    target.parent.mkdir(parents=True, exist_ok=True)
 
     seed_raw = SEED_FILE.read_text(encoding="utf-8") if SEED_FILE.exists() else ""
     seed = (
@@ -114,11 +114,27 @@ def op_export_ui(out_path: str = "") -> str:
     else:
         payload["ground_truth"] = _md_bullets(GROUND_TRUTH_FILE)
         payload["graveyard"] = _md_bullets(GRAVEYARD_FILE)
-    data = (
-        json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    )
+    return payload
+
+
+def render_html(payload: Dict[str, Any], *, live: bool = False, rev: int = 0) -> str:
+    """把 payload 注入模板；live 模式额外注入轮询所需的全局状态。"""
     template = DASHBOARD_TEMPLATE.read_text(encoding="utf-8")
-    tokens = {"__ARCH_TITLE__": html.escape(seed[:40]), "__ARCH_DATA__": data}
-    html_content = re.sub(r"__ARCH_(?:TITLE|DATA)__", lambda m: tokens[m.group(0)], template)
-    target.write_text(html_content, encoding="utf-8")
+    live_script = ""
+    if live:
+        live_script = f"<script>window.__ARCH_LIVE__ = true; window.__ARCH_REV__ = {int(rev)};</script>\n"
+    tokens = {
+        "__ARCH_TITLE__": html.escape(str(payload.get("seed") or "")[:40]),
+        "__ARCH_DATA__": _payload_data(payload),
+        "__ARCH_LIVE_INJECT__": live_script,
+    }
+    return re.sub(r"__ARCH_(?:TITLE|DATA|LIVE_INJECT)__", lambda m: tokens[m.group(0)], template)
+
+
+def op_export_ui(out_path: str = "") -> str:
+    """Render the multi-topology dashboard as one self-contained HTML file."""
+    payload = build_payload()
+    target = Path(out_path).resolve() if out_path else (ARCH_DIR / "dashboard.html")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(render_html(payload), encoding="utf-8")
     return f"已成功导出多拓扑交互式架构看板 HTML 至：{target}"
