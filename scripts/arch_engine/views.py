@@ -89,6 +89,17 @@ _FIX_HINTS = {
 }
 
 
+def _looks_like_test(path_text: str) -> bool:
+    """判断一个路径是不是测试文件（多语言命名习惯，宁可漏判不误判）。"""
+    name = os.path.basename(path_text)
+    if name.startswith("test_") or name.endswith(("_test.py", "_test.go", "Test.java", "Tests.cs", "Test.cs")):
+        return True
+    if any(marker in name for marker in ("_test.", ".test.", ".spec.", "_spec.")):
+        return True
+    parts = path_text.replace("\\", "/").split("/")
+    return any(part in ("tests", "test", "__tests__", "spec") for part in parts[:-1])
+
+
 def _repair_graph(graph: Dict[str, Any]) -> List[str]:
     """就地修复无争议的图损坏：自环边、完全重复的边。返回做了什么。"""
     actions: List[str] = []
@@ -218,6 +229,12 @@ def op_doctor(fix: bool = False, dry_run: bool = True) -> str:
                 continue
             if anchor not in body:
                 evidence.append(f"[D3 漂移] {nid} 的参考锚点不存在：{ref}")
+        verify_level = (state.get("verify") or {}).get("level") or "none"
+        if verify_level in ("unit", "api") and files and not any(_looks_like_test(f) for f in files):
+            evidence.append(
+                f"[D4 提示] {nid} 标为 verify={verify_level}，但绑定的文件里没有测试文件 → "
+                f"set-node-state --node {nid} --file-path <测试文件>"
+            )
     out.append("")
     out.append("## 实现证据")
     if evidence:

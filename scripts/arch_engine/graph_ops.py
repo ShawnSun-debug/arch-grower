@@ -898,6 +898,13 @@ def op_apply_receipt(payload: Dict[str, Any], force: bool = False) -> str:
     if problems:
         lines.append("已用 --force 跳过核验，以下证据未通过：")
         lines.extend(f"  - {item}" for item in problems)
+        try:
+            from .record_ops import op_graveyard_add
+
+            op_graveyard_add(node_id, "回执跳过核验", "；".join(problems))
+            lines.append("已记入 graveyard：回执跳过核验（便于日后追问）。")
+        except Exception as exc:  # 记录失败不该挡住状态写入
+            lines.append(f"（graveyard 记录失败：{exc}）")
     lines.append(
         op_set_node_state(
             node_id,

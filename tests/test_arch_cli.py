@@ -2896,6 +2896,7 @@ class ReceiptTest(EngineTestCase):
         )
         self.assertIn("已用 --force 跳过核验", out)
         self.assertIn("src/ghost.py", out)
+        self.assertIn("已记入 graveyard", out)
         self.assertEqual(self._impl(), "built")
 
 
@@ -2921,6 +2922,18 @@ class DoctorEvidenceTest(EngineTestCase):
         out = arch_cli.op_doctor()
         self.assertNotIn("[D2 漂移]", out)
         self.assertIn("OK：已绑定的实现文件与文档引用都真实存在。", out)
+
+    def test_verify_unit_without_test_file_warns(self) -> None:
+        Path("src").mkdir()
+        Path("src/ocr.py").write_text("value = 1\n", encoding="utf-8")
+        arch_cli.op_set_node_state("core_transform", impl="built", verify="unit", file_paths=["src/ocr.py"])
+        self.assertIn("[D4 提示]", arch_cli.op_doctor())
+
+    def test_verify_unit_with_test_file_is_clean(self) -> None:
+        Path("tests").mkdir()
+        Path("tests/test_ocr.py").write_text("def test_x():\n    assert True\n", encoding="utf-8")
+        arch_cli.op_set_node_state("core_transform", impl="built", verify="unit", file_paths=["tests/test_ocr.py"])
+        self.assertNotIn("[D4 提示]", arch_cli.op_doctor())
 
     def test_missing_ref_doc_and_anchor(self) -> None:
         Path("docs").mkdir()
