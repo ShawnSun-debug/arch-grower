@@ -5,6 +5,7 @@ Run from the repository root:
 """
 
 import functools
+import io
 import json
 import os
 import subprocess
@@ -1899,6 +1900,58 @@ class BidirectionalMergeTest(EngineTestCase):
             for e in arch_cli._load_graph()["edges"]
         )
         self.assertEqual(after, before)
+
+
+class McpProtocolTest(unittest.TestCase):
+    """stdio JSON-RPC framing: every frame must produce a reply."""
+
+    def _serve(self, lines: str) -> list:
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO(lines)), \
+                mock.patch.object(sys, "stdout", out):
+            arch_mcp.serve_stdio()
+        return [json.loads(raw) for raw in out.getvalue().splitlines() if raw.strip()]
+
+    def test_ping_returns_empty_result(self) -> None:
+        [resp] = self._serve('{"jsonrpc":"2.0","id":7,"method":"ping"}\n')
+        self.assertEqual(resp["id"], 7)
+        self.assertEqual(resp["result"], {})
+
+    def test_malformed_frame_answers_with_parse_error(self) -> None:
+        responses = self._serve(
+            'not json at all\n{"jsonrpc":"2.0","id":9,"method":"ping"}\n'
+        )
+        self.assertEqual(len(responses), 2)
+        self.assertEqual(responses[0]["error"]["code"], -32700)
+        self.assertIsNone(responses[0]["id"])
+        self.assertEqual(responses[1]["id"], 9)
+
+
+class AtomicWriteTest(unittest.TestCase):
+    """A failed write must leave the previous file intact and no temp litter."""
+
+    def setUp(self) -> None:
+        from arch_engine.common import _atomic_write
+
+        self._atomic_write = _atomic_write
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+
+    def test_failed_replace_keeps_previous_content(self) -> None:
+        target = self.dir / "state.json"
+        target.write_text("old", encoding="utf-8")
+        with mock.patch("os.replace", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self._atomic_write(target, "new")
+        self.assertEqual(target.read_text(encoding="utf-8"), "old")
+        self.assertEqual([p.name for p in self.dir.iterdir()], ["state.json"])
+
+    def test_successful_write_replaces_content(self) -> None:
+        target = self.dir / "nested" / "graph.json"
+        self._atomic_write(target, "new")
+        self.assertEqual(target.read_text(encoding="utf-8"), "new")
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["graph.json"])
 
 
 class StdioEncodingTest(unittest.TestCase):

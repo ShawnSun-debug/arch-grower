@@ -833,7 +833,9 @@ def serve_stdio() -> None:
             continue
         try:
             req = json.loads(line)
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            # Dropping the frame silently left the client waiting forever.
+            _send_error(None, -32700, f"Parse error: {exc.msg}")
             continue
 
         msg_id = req.get("id")
@@ -853,6 +855,8 @@ def serve_stdio() -> None:
                     "serverInfo": {"name": "arch-grower-mcp", "version": engine.ENGINE_VERSION},
                 },
             )
+        elif method == "ping":
+            _send_response(msg_id, {})
         elif method == "tools/list":
             _send_response(msg_id, {"tools": _tools_for_mode(_project_mode())})
         elif method == "tools/call":

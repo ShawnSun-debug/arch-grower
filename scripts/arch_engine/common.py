@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -232,11 +233,7 @@ def _load_config() -> Dict[str, Any]:
 
 
 def _save_config(cfg: Dict[str, Any]) -> None:
-    ARCH_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(
-        json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    _atomic_write(CONFIG_FILE, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
 def _migrate_legacy_shadow_git() -> None:
@@ -382,12 +379,30 @@ def _load_graph() -> Dict[str, Any]:
     return json.loads(GRAPH_FILE.read_text(encoding="utf-8"))
 
 
+def _atomic_write(path: Path, text: str) -> None:
+    """Write `text` through a temp file plus os.replace.
+
+    A crash or Ctrl-C mid-write used to leave a truncated `graph.json` /
+    `records.json`, after which every later command died on JSONDecodeError.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _write_graph(data: Dict[str, Any]) -> None:
     """Write graph.json as is. Callers must have validated it (see kernel.GraphTx)."""
-    GRAPH_FILE.write_text(
-        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    _atomic_write(GRAPH_FILE, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def _load_config_if_any() -> Optional[Dict[str, Any]]:
