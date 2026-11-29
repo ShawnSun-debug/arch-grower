@@ -16,6 +16,17 @@ def main() -> None:
     from collections import Counter
     from pathlib import Path
 
+    # Windows 控制台默认 GBK：管道读取方若按 UTF-8 解码会直接崩掉，
+    # 与 arch_mcp._configure_stdio 同一写法。
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
+
     args = sys.argv[1:]
     if not args:
         raise SystemExit("用法: python3 tests/fuzz_ops.py <项目根目录> [seeds] [steps]")
