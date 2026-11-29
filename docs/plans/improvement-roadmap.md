@@ -1,0 +1,222 @@
+# arch-grower 改进路线图
+
+> 基线：`ShawnSun-debug/arch-grower` main（上游 `Tobi1chi/arch-grower`）
+> 实测环境：Windows，Python 3.13.17，git 2.56.0，未安装 uv
+> 日期：2026-11-29
+
+## 0. 这份文档怎么来的
+
+四路只读审查 + 本机实测，证据分三级：
+
+| 标记 | 含义 |
+| :--- | :--- |
+| **实测** | 本次在本机跑过，能给出退出码/输出/耗时 |
+| **查证** | 读到具体代码位置（`file:line`），逻辑链完整 |
+| **推断** | 由前两者推导，未直接验证 |
+
+工作副本在 `D:\Arch-Grower`。因为 `git clone` 到 github.com 间歇性失败（`curl 28`），代码是用 Node fetch 从 `codeload` 拉 tarball 再 `git init` 得到的——**当前 Git 历史只有一个合成提交，不是真实上游历史**。网络恢复后需要重新 `git fetch` 才能对齐。
+
+---
+
+## 1. 基线实测数据
+
+### 1.1 单条命令延迟（**实测**）
+
+| 命令 | 耗时 | 说明 |
+| :--- | ---: | :--- |
+| `init` | 1856 ms | 含创建 shadow git 仓库 |
+| `focus`（只读） | 161 ms | 不写盘，仍然 161ms |
+| `export-ui`（只读） | 166 ms | 产出 109 KB HTML |
+| 写命令 | 400 ms+ | 160ms 基线 + 每次 1~4 个 git 子进程 |
+
+根因拆分（**实测**）：
+
+- `arch_engine` 整包导入：**116 ms**（`python -X importtime`，`fold_ops` 38ms + `graph_ops` 13ms + `kernel` 33ms）
+- 单次 `git` 调用：**80 ms**（Windows，含进程启动）
+- 单次 Python 解释器启动：**40 ms**
+
+也就是说：**只读命令完全不需要的模块（`fold_ops`/`patch_ops`）占了近 1/3 的启动时间；而每次写盘都要 fork 一个 git。**
+
+### 1.2 测试套件耗时（**实测**）
+
+| 模块 | 用例数 | 耗时 | 单例 |
+| :--- | ---: | ---: | ---: |
+| `test_invariants.py` | 23 | 4.1 s | 0.18 s |
+| `test_kernel.py` | 16 | **116.2 s** | **7.3 s** |
+| `test_patch.py` | 10 | 36.0 s | 3.6 s |
+| `test_arch_cli.py` | 128 | **>25 min 未完成**（已终止） | — |
+
+`test_arch_cli` 的进程 CPU 只用了 32 秒却挂了半小时：它不是算得慢，是**阻塞在子进程等待**。这与 1.1 的「每个写操作 fork 一个 git」完全吻合。
+
+> 结论：**177 个测试在 Windows 上无法作为日常反馈回路使用**。这不是测试写得不好，是架构副作用。
+
+### 1.3 已确认的健康面（不要重复改）
+
+- `docs/plans/graph-kernel-refactor.md` 的图内核重构（`GraphTx` + `Container` + 不变式 + `patch`）已完成，176 测试 + 300 seeds 模糊测试在 Linux 侧全绿。
+- 看板 JSON 注入**是安全的**：`dashboard.py:99-105` 对 `<>=&` 做了 `\uXXXX` 转义，模板用 `textContent` + `JSON.parse`，全文 `innerHTML` 出现 0 次。
+- 错误文案整体质量高，例如空洞熔断会给出「必须先 collapse 收敛现有空洞，或设为 status='fog'」这种可操作指令。
+
+---
+
+## 2. P0 · 数据安全与一致性（会丢东西 / 会骗人）
+
+| 编号 | 问题 | 证据 | 建议 | 量 |
+| :--- | :--- | :--- | :--- | :-- |
+| **R1** | **`fork` 静默回滚用户源码**。**实测**：`src/impl.py` 从 `v2` 被改回 `v1`，`rc=0`，输出只说「已成功安全回滚…（已保留所有避坑记录与项目预设）」，**从未提及源码被改** | `graph_ops.py:513`、`common.py:293-308` | fork 前备份所有 `_node_files`；输出里逐条列出"将被改回的文件"；非 `--yes` 情形要求确认 | 1d |
+| **R2** | **写盘非原子**。单次 `write_text`，`records.json` 与 3 个 md 分 4 次写；中断即留下截断 JSON，之后所有命令 `JSONDecodeError` 裸栈 | `common.py:358-363`、`records.py:111-114` | 全部改成 tmp + `os.replace`；records 与 md 全部就绪后再统一落盘 | 0.5d |
+| **R3** | **warn 模式把坏图写盘并打快照**。**实测**注入 I3 自环：stderr 打印 `[GraphInvariant:I3]…(error)` 但 `rc=0`，`step=2`，自环持久化，还生成了快照 | `invariants.py:207-226`、`kernel.py:578-586` | 默认改 strict 前必须先有 `doctor`（见 R4）；过渡期把违规计数写进 `status` 输出 | 0.5d |
+| **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | 复用 `validate_graph` / `Violation` / `_load_config_if_any` / `GraphTx.commit(strict=True)`；补"违规 → 修复建议"映射 | 2d |
+| **R5** | **`commit-node` 不校验文件存在**。**实测** `--file-path src/does_not_exist.py` 返回 `rc=0`，节点记 `built`，快照里没有该文件 | `graph.py:801-803`、`common.py:326-329` | 文件不存在即报错，并回显解析后的绝对路径 | 0.5d |
+| **R6** | **图与 records 无引用完整性**。**实测** `patch remove_node b` 后 `fact.scope` 仍是 `["b"]`；`facts --node b` 报"节点不存在"，`status` 不提示 | `invariants.py:74-199`、`patch_ops.py:98-106` | patch 删节点前检查 facts/open_items 作用域；doctor 报孤儿 scope | 1d |
+| **R7** | **`fork`/`commit` 的一致性窗口**：`commit` 顺序是「校验 → 附属文件 → 写图 → 快照」，快照失败发生在写图**之后**，无 tag 对应新状态；`before_write` 无补偿 | `kernel.py:583-586`、`graph_ops.py:486-506` | 快照失败要能回滚图或安全重试；墓志延后到写图成功之后 | 1d |
+
+---
+
+## 3. P1 · 平台可用性（在你的机器上就会崩）
+
+| 编号 | 问题 | 证据 | 建议 | 量 |
+| :--- | :--- | :--- | :--- | :-- |
+| **G1** | **stdout 被管道接管时中文/emoji 崩溃**。**实测** `graveyard add` 抛 `UnicodeEncodeError: 'gbk' codec can't encode '\u274c'`；项目一旦有墓志，`focus --node` 同样崩。而 agent 调 CLI 恰恰总是走管道 | `arch_cli.py:378`、`:300`、`records.py:233` | 入口 `sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")`；CI 加管道冒烟 | 0.5d |
+| **G2** | **MCP 中文 `seed` 失败**。**实测** `arch_init {"seed":"中文种子测试"}` 返回 `Internal Error: 'utf-8' codec can't encode character '\udcad'… surrogates not allowed`，且不落盘 | `arch_mcp.py:808`、`:791` | stdin/stdout/stderr 统一 `reconfigure` | 0.5d |
+| **G3** | **git 是硬依赖但无预检**。PATH 去掉 git 后 `init` 抛裸 `FileNotFoundError: [WinError 2]` traceback，不是 `ArchEngineError` 的 JIT 文案 | `common.py:258-264` | `shutil.which("git")`，缺失时给安装指引或 `--no-shadow` 降级 | 0.5d |
+| **G4** | **CLI 不认 `ARCH_ROOT`**，只认 cwd（`ARCH_DIR = Path(".arch")` 相对 cwd）；只有 MCP 读了 `ARCH_ROOT` 且是 `os.chdir`，无存在性校验 | `common.py:13`、`arch_mcp.py:26-28` | CLI 也支持 `ARCH_ROOT`，并做目录校验；文档写明两条路径的差异 | 0.5d |
+| **G5** | 文档命令在 Windows 常用 `python3`（多数官方安装只有 `python` / `py -3`） | `README.md:268`、`:281`、`:297`、`:302`、`SKILL.md:50`、`:55` | 统一写 `python`，注明 Windows 用 `py -3` | 0.5d |
+| **G6** | **空洞熔断默认值 = 初始骨架空洞数**。`init` 生成 3 个空洞，`max_active_holes` 默认也是 3，于是新项目**第一条 `add-node` 必被拒**（**实测**） | `graph_ops.py:412-416`、`graph.py:709` | 要么 `init` 只生成 2 个空洞，要么首轮放宽到 4；至少在错误文案里点明"当前 3/3" | 0.5d |
+
+---
+
+## 4. P2 · MCP 协议健壮性（29KB→41KB 手写 JSON-RPC）
+
+| 编号 | 问题 | 证据 | 建议 | 量 |
+| :--- | :--- | :--- | :--- | :-- |
+| **M1** | **坏 JSON 帧静默丢弃**。**实测** 8 个请求只回 7 个，坏帧没有 `-32700` 响应 → 客户端永久等待 | `arch_mcp.py:812-815` | 回 `{"error":{"code":-32700,"id":null}}` | 0.5d |
+| **M2** | **没有 `ping`**。**实测** 返回 `-32601 Method not found: ping`，而 MCP 要求 ping 返回空结果 → 客户端健康检查可能判死 | `arch_mcp.py:867-868` | 实现 ping | 0.2d |
+| **M3** | **缺参报错不可用**。**实测** 缺 `label` 时返回 `Internal Error: 'label'`（KeyError 的 repr），没有工具名、没有必填项 | `arch_mcp.py:859-866`、`:606-618` | 按 `inputSchema` 预校验，给出可操作错误 | 1d |
+| **M4** | **`inputSchema` 必填项不全**：`arch_open` 只 required `action`（add 还需 question/kind/owner）；`commit_node` 只 required `node_id`（实际需要 file_path） | `arch_mcp.py:353-370`、`:494-508` | 条件 required / `oneOf` | 0.5d |
+| **M5** | **错误文本泄漏 CLI 语法**：MCP 调用者被告知用 `--file-path`、`arch config --mode advanced`，这些在 MCP 里跑不通 | `graph_ops.py:446`、`:402`、`arch_mcp.py:851-858` | 错误里给 MCP 工具名 + 参数 | 0.5d |
+| **M6** | **配置文件损坏 → 整个 MCP 进程死**。**实测** `config.json=[]` 时 `tools/list` 无响应，进程 `rc=1` `AttributeError` | `arch_mcp.py:835`、`:839`、`common.py:179-183` | 这两处包 try，回 `-32603` | 0.5d |
+| **M7** | **warn 告警在 MCP 下不可见**（只进 stderr，不进 tool result）→ 「先观察一个版本」实际观察不到 | `invariants.py:226`、`arch_mcp.py:842-848` | `focus`/`status` 回传违规摘要与计数 | 0.5d |
+| **M8** | **输出无截断/分页**：单个 text blob，`tools/list` 无 cursor | `arch_mcp.py:842-848` | 加 `limit`/`offset` | 1d |
+| **M9** | **无帧长上限**：超长行走整行读入；stdin 非法 UTF-8 → `UnicodeDecodeError`；stdout `BrokenPipe` 未捕获 | `arch_mcp.py:807-809`、`:791-804` | 限长 + 捕获 IO 错误 | 0.5d |
+
+---
+
+## 5. P3 · 反馈回路与工程化
+
+| 编号 | 问题 | 证据 | 建议 | 量 |
+| :--- | :--- | :--- | :--- | :-- |
+| **T1** | **测试套件不可用**（见 1.2）。根因是每个写操作 spawn git | `common.py:253-264`、`:311-347` | 给 `_shadow_commit` 加 `ARCH_SHADOW=off|on`，测试默认 off；快照相关用例单独用 `on` 跑。预期把 20min+ 压到 ~1min | 1d |
+| **T2** | **无 CI**。177 个测试零自动化，Windows 专属缺陷（G1/G2/G3）不可能被发现 | 无 `.github/` | GH Actions matrix：win + ubuntu × 3.10–3.13，跑 unittest + 管道编码冒烟 + MCP 中文 e2e | 1d |
+| **T3** | **无 `--version`**。`ENGINE_VERSION="0.2.0"` 存在但 `arch --version` 退出 2 | `common.py:11`、`arch_cli.py:62-67` | argparse `action="version"` | 0.2d |
+| **T4** | **版本只写不读**。bootstrap 写 `.arch/scripts/VERSION`，之后无人比对，升级只能重跑 bootstrap | `graph_ops.py:174` | `status` 比对内嵌版本，过期提示重跑 bootstrap | 0.5d |
+| **T5** | **无 pyproject**（无 console_scripts、无 lint 配置、无 package-data） | 仓库根 | pyproject 作版本单一来源 + `arch-grower=…:main` + 带模板；**不要加 requirements.txt**（零依赖是卖点） | 1d |
+| **T6** | **bootstrap 不内嵌 MCP 服务端**，自包含性缺口 | `graph_ops.py:160-173` | 一并拷 `arch_mcp.py` | 0.5d |
+| **T7** | `fuzz_ops.py` 无 `__main__` guard，导入即跑并 `os.chdir` | `fuzz_ops.py:15-16`、`:54` | 包进 `main()` | 0.2d |
+| **T8** | **文档即接口但无校验**。README 结构树只列 1 个测试文件（实际 4 个 + fuzz） | `README.md:209-213` | doc-command parity 测试：解析 subparsers，断言 SKILL/references 里的 `arch <cmd>` 都存在 | 1d |
+
+---
+
+## 6. P4 · 上下文预算（产品核心卖点，目前只是"宣称"）
+
+`focus` 正文六段（`views.py:38-142`），**零条目/字符上限**。全仓只有 3 个相关常量：`DEFAULT_GLOBAL_FACT_LIMIT=3000`、`REF_WHOLE_FILE_LIMIT=4000`、`REF_SECTION_LIMIT=20000`（`common.py:44-46`），前两个只产生告警、第三个只用于 export-task。
+
+| 编号 | 问题 | 证据 | 建议 | 量 |
+| :--- | :--- | :--- | :--- | :-- |
+| **C1** | **`focus` 无任何预算控制**。`neighbors`、`fog_backlog`、相关记录全部无切片 | `views.py:122`、`:123`、`:161-167` | 加 `focus --budget N`（按估算 token 截断并给出获取命令） | 1d |
+| **C2** | **`export-task` refs 无聚合上限**。**实测** 11 条 ref → **205,119 字符**（内联 200,190），20 条约 400KB，直接撑爆 worker 上下文 | `refs.py:88-90`、`:107-108`、`views.py:236` | 聚合上限 + 超出时改为"引用清单 + 按需取" | 1d |
+| **C3** | **被取代（superseded）的事实完全静默**。`records.py:132-134` 直接过滤，`views.py:171-175` 不计入隐藏数 → 旧结论无痕迹 | `records.py:132-134` | 计数并给一行提示（`facts --all --with-superseded`） | 0.2d |
+| **C4** | **global 预算只警告不截断**。**实测** 上限压到 100，告警出现但 5 条事实一条不少；且 `export-task` 完全不检查预算（**实测** 2,930 字符 globals 无告警进入 worker 卡片） | `records.py:141-158`、`views.py:236` | 真截断 + `export-task` 纳入同一预算 | 1d |
+| **C5** | **预算口径偏低 9%**。`_fact_chars` 只算 `text+constraint+detail`，不含 id/作用域/来源前缀；**实测** 5 条事实少计 283 字符，线性放大 | `records.py:141-158` | 按实际渲染长度计 | 0.2d |
+| **C6** | **重复输出**：topology 表头（`views.py:87`）与 JSON（`:126`）100% 重叠；每条 ref 路径出现 2 次 | `views.py:87/126`、`graph.py:320` | 表头只给差异项 | 0.5d |
+
+---
+
+## 7. P5 · SKILL.md 精简（你的原始诉求）
+
+现状：`SKILL.md` 非空白字符 **5282**、汉字 **2171**、共 **103 行**。判断依据是「模型先验已覆盖的删掉、不遵守会出错的必须留」。
+
+### 7.1 必须"加"的一条（唯一）
+
+**`SKILL.md` 全文完全没有「禁止用 Edit/Write 直接覆写 `graph.json`」这条硬约束。** 全文只有一处提到状态文件（`SKILL.md:89`），讲的是 `records.json` 和生成的 md。而 `graph.json` 没有任何不变式之外的写入保护——agent 完全可以直接改它绕过 `GraphTx`。
+
+这条写在 `MANIFESTO.md:74` 和 `README.md:390`，但 **agent 运行时只加载 SKILL.md，所以等于不存在**。
+
+### 7.2 可以删的（按水分排序）
+
+| 位置 | 内容 | 字符 | 判断 |
+| :--- | :--- | ---: | :--- |
+| `L10-36` | 开箱引导卡片（「方式1/2/3」话术模板） | 726（13.7%） | **删**，与 README 重复；技能不该教用户怎么跟自己说话 |
+| 各节动机段 | 「为什么需要 X」「这样做的价值是」 | ~600 | **压**，模型不需要被说服 |
+| 命令清单重复 | SKILL 与 `arch --help` 重复的完整参数表 | ~700 | **压**成"用 `arch <cmd> --help`" |
+| 重复示例 | 同一手法给 2–3 个例子 | ~500 | **留 1 个** |
+| 迁移旧项目 | 已压成一行指针（好范例，继续套用） | — | 保持 |
+
+目标：**≈2600 字符（−51%）**，结构建议 6 节：硬约束 / 图模型与 `.arch` 布局 / 命令面（指向 `--help`）/ 记录分型 / 一轮推演的操作顺序 / 指针到 `references/`。
+
+### 7.3 判断标准（给后续维护用）
+
+- **删**：模型的先验已覆盖的通用工程常识（"不要贴长日志""先设计后编码"）。
+- **留**：不加就会犯错的硬约束。例如「禁止直接覆写 `graph.json`/`records.json`」「先 `focus` 再操作」「抑制空洞上限 3」。
+- **移**：长流程细节移到 `references/`，SKILL.md 只留一行指针。
+
+`references/` 判断：`stage_patterns` 与 `topology_patterns` 一横一纵，**不合并**；`onboarding_tutorial` 该压不必删。
+
+---
+
+## 8. P6 · 性能（量化目标）
+
+| 编号 | 问题 | 建议 | 目标 |
+| :--- | :--- | :--- | :--- |
+| **P1** | 导入 116ms，只读命令也加载 `fold_ops`/`patch_ops` | 惰性导入：`arch_cli.py` 按子命令延迟 import | `focus` 161ms → **<80ms** |
+| **P2** | 每次写盘 1–4 次 git 调用（80ms/次） | `add`+`commit`+`tag` 合并；已有 tag 时用 plumbing `update-ref` 直写 | 写命令 400ms+ → **<250ms** |
+| **P3** | `init` 1856ms（建 shadow 仓库） | 可接受，但可并行/延后到首次写入 | `init` → **<800ms** |
+
+---
+
+## 9. P7 · 看板可维护性（103KB / 2090 行单文件）
+
+安全性**没问题**（见 1.3），问题在单点内聚：
+
+| 编号 | 问题 | 证据 |
+| :--- | :--- | :--- |
+| **D1** | `renderScope` 单函数 **417 行**，内含 `makeNode`/`routeEdge`/`addEdge`，且自己调 `applyView`+`renderPanel` | `dashboard_template.html:1116-1532` |
+| **D2** | 选中态改动要同步 5 处（`select`/`applyView`/`renderChips`/`renderPanel`/`setHash`），`select` 有 19 个调用点 | `:1650`、`:1613`、`:1598`、`:1725`、`:1644` |
+| **D3** | 导出载荷重复 **23.7%**：global 事实被装两遍 | `dashboard.py:86`、`:90` |
+| **D4** | 中心点公式重复 5 处 | `:996` `ctr` 与 `:1032` `boxCenter` 完全相同 |
+
+建议：先把 `renderScope` 按「节点层 / 连线层 / 面板」拆成 3 个纯函数，再消除 5 处中心点重复，最后砍掉 D3 的重复载荷。**不要引入构建步骤**——零依赖无构建是这个项目的卖点。
+
+---
+
+## 10. P8 · 方向性（未实测，供取舍）
+
+- **AI 智能度 / 权衡自动探测**（上游 roadmap 项）：目前"提取核心权衡"完全靠模型读 `SKILL.md` 自由发挥，引擎侧零支持。低成本切入点是 `focus` 输出附带"下一轮建议讨论的节点 + 该节点 spec 里的未决关键词"，把选择权留给模型——不要在引擎里内置启发式判断。
+- **多 Agent 原生适配器**（上游 roadmap 项）：现状是 SKILL.md + MCP + CLI 三形态，兼容性靠手工配置。属于生态扩张，收益取决于是否真要跨宿主分发。
+- **`arch doctor` 的 `--fix`**：一旦 R4 落地，`--fix` 可以覆盖 I8 端口失效、孤儿 scope、深度超限三类，是项目自愈能力的关键。
+
+---
+
+## 11. 建议的推进顺序
+
+**第一批（约 4 人日，先止血）** —— 全部是低成本高收益，且互不冲突：
+
+1. **G1 + G2** 编码加固（0.5d）：你的机器上现在就会崩，且 agent 调用必走管道。
+2. **R1** fork 保护源码（1d）：唯一会**丢用户代码**的地方，已复现。
+3. **R2** 原子写（0.5d）：一次中断就锁死整个项目。
+4. **M1 + M2** MCP 坏帧与 ping（0.7d）：协议级硬伤。
+5. **T1** 测试提速开关（1d）：**必须先做**，否则后面所有改动都没有可用的反馈回路。
+6. **7.1 + 7.2** SKILL.md 补硬约束并精简（0.5d）：你最初的诉求。
+
+**第二批（第二周）**：R4 `doctor` → R3 warn 转 strict（必须这个顺序）；C1/C2 上下文预算；T2 CI matrix；T3 `--version`。
+
+**第三批**：P6 性能、P7 看板重构、P8 方向性探索。
+
+---
+
+## 12. 未验证与存疑
+
+- 全量 177 个测试**未在本机跑完**（`test_arch_cli` 超 25 分钟已终止），所以「通过与否」只在上游 Linux 环境有结论。
+- R1 已复现，但**未验证**其他命令（`sync-manual`、`reset-node`）是否同样会改源码。
+- P6 的延迟目标是在本机（Windows + Defender 实时扫描）测的，Linux 上 git 调用约 5–10ms，收益比例会小很多。
+- 看板的 2090 行 / 83% JS 是 `wc -l` 口径，未做圈复杂度分析。
+- `T5 pyproject` 会改动目录布局，需要同时兼容「git clone 当技能用」和「pip 安装」两条路径，风险中等，建议放在 CI 与文档稳定之后。
