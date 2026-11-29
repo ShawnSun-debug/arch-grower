@@ -1,6 +1,6 @@
 # 并发写图：丢失更新的防护
 
-> 状态：**设计稿，未开工**。对应 `direction-map.md` 的方向 3。
+> 状态：**C1 + C2 已实现**（`rev` 字段、`_write_graph` 的 CAS 校验、`GraphTx` 传递、`ARCH_FORCE_WRITE` 逃生口 + 4 例回归测试）；C3（多进程时序测试）未开工。
 > 前置澄清：这不是「文件写坏」问题。`common._write_graph` 已经用 `_atomic_write`（临时文件 + rename），写到一半崩溃不会产生半截 JSON。真正的风险是**丢失更新（lost update）**。
 
 ## 1. 问题

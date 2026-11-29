@@ -2834,6 +2834,51 @@ class DocsCommandSurfaceTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
 
+class ConcurrentWriteTest(EngineTestCase):
+    """乐观锁：基于过期快照的写入必须被拒绝，除非显式强制。"""
+
+    def test_write_increments_rev(self) -> None:
+        from arch_engine.common import _load_graph
+
+        before = _load_graph().get("rev", 0)
+        arch_cli.op_collapse("entry_input", "拍照上传", "上传小票")
+        self.assertEqual(_load_graph().get("rev"), before + 1)
+
+    def test_stale_write_is_rejected(self) -> None:
+        from arch_engine.common import ArchEngineError, _load_graph, _write_graph
+
+        stale = _load_graph()
+        stale["_expected_rev"] = 0  # 伪造：读完之后别人已经写过（init 后磁盘 rev 为 1）
+        with self.assertRaises(ArchEngineError) as ctx:
+            _write_graph(stale)
+        self.assertIn("图已被其他进程修改", str(ctx.exception))
+
+    def test_force_env_overrides_conflict(self) -> None:
+        from arch_engine.common import _load_graph, _write_graph
+
+        stale = _load_graph()
+        stale["_expected_rev"] = 0
+        stale["nodes"][0]["label"] = "强制改名"
+        os.environ["ARCH_FORCE_WRITE"] = "1"
+        try:
+            _write_graph(stale)
+        finally:
+            os.environ.pop("ARCH_FORCE_WRITE", None)
+        self.assertEqual(_load_graph()["nodes"][0]["label"], "强制改名")
+
+    def test_two_transactions_detect_conflict(self) -> None:
+        from arch_engine.common import ArchEngineError
+        from arch_engine.kernel import GraphTx
+
+        first = GraphTx()
+        second = GraphTx()  # 与 first 读到同一个 rev
+        first.graph["nodes"][0]["label"] = "先写者"
+        first.commit("test", "先写者提交")
+        second.graph["nodes"][0]["label"] = "后写者"
+        with self.assertRaises(ArchEngineError):
+            second.commit("test", "后写者提交")
+
+
 class ReceiptTest(EngineTestCase):
     """执行回执：证据不符整体拒收，通过后才写状态。"""
 

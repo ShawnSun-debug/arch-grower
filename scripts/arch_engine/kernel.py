@@ -521,6 +521,9 @@ class GraphTx:
 
     def __init__(self, graph: Optional[Dict[str, Any]] = None) -> None:
         self.graph: Dict[str, Any] = graph if graph is not None else _load_graph()
+        # 读图时的版本号；提交时用它做乐观锁校验，防止覆盖别的进程的修改。
+        # 只有从磁盘读来的图（带 rev）才做乐观锁校验；人工构造的图由调用者自己管理状态。
+        self.expected_rev = int(self.graph["rev"]) if "rev" in self.graph else None
         self._cfg: Optional[Dict[str, Any]] = None
 
     @property
@@ -609,7 +612,12 @@ class GraphTx:
             cfg = None
         enforce(self.graph, cfg, mode="strict" if strict else "")
         previous = GRAPH_FILE.read_text(encoding="utf-8") if GRAPH_FILE.exists() else None
-        _write_graph(self.graph)
+        if self.expected_rev is not None:
+            self.graph["_expected_rev"] = self.expected_rev
+        try:
+            _write_graph(self.graph)
+        finally:
+            self.graph.pop("_expected_rev", None)
 
         def rollback() -> None:
             if previous is not None:

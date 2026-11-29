@@ -434,6 +434,7 @@ def _load_graph() -> Dict[str, Any]:
         raise ArchEngineError("未找到 .arch/graph.json。请先调用 arch_init 初始化项目骨架。")
     data = json.loads(GRAPH_FILE.read_text(encoding="utf-8-sig"))
     _check_schema(data, ".arch/graph.json")
+    data.setdefault("rev", 0)
     return data
 
 
@@ -459,10 +460,30 @@ def _atomic_write(path: Path, text: str) -> None:
 
 
 def _write_graph(data: Dict[str, Any]) -> None:
-    """Write graph.json as is. Callers must have validated it (see kernel.GraphTx)."""
+    """Write graph.json as is. Callers must have validated it (see kernel.GraphTx).
+
+    写入前做一次乐观锁校验：data 里带 `_expected_rev` 时它必须与磁盘上的 rev 一致，
+    否则说明另一个进程先改过图，本次写入会静默丢掉对方的修改——直接拒绝。
+    """
     payload = dict(data)
+    expected = payload.pop("_expected_rev", None)
+    on_disk = 0
+    if GRAPH_FILE.exists():
+        try:
+            on_disk = int(json.loads(GRAPH_FILE.read_text(encoding="utf-8-sig")).get("rev", 0))
+        except (ValueError, OSError):
+            on_disk = 0
+    if expected is not None and int(expected) != on_disk:
+        forced = os.environ.get("ARCH_FORCE_WRITE", "").strip().lower() in ("1", "true", "on", "yes")
+        if not forced:
+            raise ArchEngineError(
+                f"图已被其他进程修改（rev {expected} → {on_disk}），本次写入已放弃。\n"
+                "JIT 指令：直接重跑本命令即可基于最新图重算；"
+                "确认要强制覆盖时设 ARCH_FORCE_WRITE=1（会丢掉对方的修改）。"
+            )
     if not payload.get("version"):
         payload["version"] = SCHEMA_VERSION
+    payload["rev"] = on_disk + 1
     _atomic_write(GRAPH_FILE, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
 
