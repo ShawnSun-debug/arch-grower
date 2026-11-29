@@ -2929,6 +2929,27 @@ class ReceiptTest(EngineTestCase):
         self.assertIn("test:tests/test_ocr.py::test_cloud_fallback", node.get("refs") or [])
         self.assertNotIn("[D2 漂移]", arch_cli.op_doctor())
 
+    def test_receipt_accepts_class_prefixed_test_name(self) -> None:
+        Path("src").mkdir()
+        Path("src/ocr.py").write_text("value = 1\n", encoding="utf-8")
+        Path("tests").mkdir()
+        Path("tests/test_ocr.py").write_text(
+            "import unittest\n\n\nclass OcrTest(unittest.TestCase):\n"
+            "    def test_cloud_fallback(self):\n        pass\n",
+            encoding="utf-8",
+        )
+        payload = {
+            "node": "core_transform",
+            "impl": "built",
+            "verify": "unit",
+            "files": ["src/ocr.py"],
+            "tests": ["tests/test_ocr.py::OcrTest.test_cloud_fallback"],
+            "notes": "wrapped",
+        }
+        out = arch_cli.op_apply_receipt(payload)
+        self.assertIn("已更新节点", out)
+        self.assertEqual(self._impl(), "built")
+
     def test_path_traversal_rejected(self) -> None:
         out = arch_cli.op_apply_receipt({"node": "core_transform", "files": ["../outside.py"]})
         self.assertIn("相对路径", out)

@@ -881,7 +881,11 @@ def _receipt_problems(payload: Dict[str, Any]) -> List[str]:
         except OSError:
             problems.append(f"测试文件读不了：{path_text}")
             continue
-        if name not in body:
+        # 允许 "Class.method" 写法：只比对方法名，并优先看 def 声明，避免把类名前缀当成方法名。
+        method = name.split(".")[-1].strip()
+        if not method:
+            continue
+        if f"def {method}" not in body and name not in body:
             problems.append(f"测试函数未找到：{text}")
     return problems
 
