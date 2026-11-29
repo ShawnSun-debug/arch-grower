@@ -2220,5 +2220,31 @@ class CommitNodeFileTest(EngineTestCase):
         self.assertIn("--with-superseded", out)
 
 
+class PatchOrphanScopeTest(EngineTestCase):
+    """Deleting a node must not silently orphan the records scoped to it."""
+
+    def test_removing_node_reports_records_still_scoped_to_it(self) -> None:
+        from arch_engine.records import _read_records, _save_records
+
+        rec = _read_records()
+        rec["facts"].append(
+            {
+                "id": "GT-01", "text": "关于核心变换的结论", "constraint": "", "detail": "",
+                "scope": ["core_transform"], "source": "", "date": "2026-01-01",
+            }
+        )
+        _save_records(rec)
+
+        out = arch_cli.op_patch([{"op": "remove_node", "id": "core_transform"}])
+
+        self.assertIn("作用域仍指向已删除的节点", out)
+        self.assertIn("GT-01", out)
+        self.assertIn("arch rescope", out)
+
+    def test_removing_unreferenced_node_stays_quiet(self) -> None:
+        out = arch_cli.op_patch([{"op": "remove_node", "id": "core_transform"}])
+        self.assertNotIn("作用域仍指向已删除的节点", out)
+
+
 if __name__ == "__main__":
     unittest.main()

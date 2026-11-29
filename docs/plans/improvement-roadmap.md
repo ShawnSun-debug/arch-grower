@@ -69,7 +69,7 @@
 | **R3** | **warn 模式把坏图写盘并打快照**。**实测**注入 I3 自环：stderr 打印 `[GraphInvariant:I3]…(error)` 但 `rc=0`，`step=2`，自环持久化，还生成了快照 | `invariants.py:207-226`、`kernel.py:578-586` | **已完成**：默认值翻成 `strict`（未知取值也回落到 strict，失败方向关）。报错信息改为指向 `arch doctor` 并说明 `ARCH_INVARIANTS=warn` 是显式逃生阀。`references/advanced.md`、`graph-kernel-refactor.md` 里「默认 warn」的说法同步更正 | 已完成 |
 | **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | **已完成**：`arch doctor`（只读）输出三段——图不变式违规 + 每条对应的修复命令、指向已不存在节点/阶段的记录作用域、运行环境（git / 影子快照 / 内嵌引擎版本漂移）。basic 模式可用，CLI 与 MCP `arch_doctor` 同面；顺带补齐 CLI 对 `ARCH_ROOT` 的支持（此前只有 MCP 认）。`--fix` 仍未做，见 §11 | 已完成 |
 | **R5** | **`commit-node` 不校验文件存在**。**实测** `--file-path src/does_not_exist.py` 返回 `rc=0`，节点记 `built`，快照里没有该文件 | `graph.py:801-803`、`common.py:326-329` | **已完成**：不存在或指向目录一律拒写，回显解析后的绝对路径；校验在 `tx.bump()` 之前，拒绝时图、快照、`impl` 全都不动。真实文件照常锚定 | 已完成 |
-| **R6** | **图与 records 无引用完整性**。**实测** `patch remove_node b` 后 `fact.scope` 仍是 `["b"]`；`facts --node b` 报"节点不存在"，`status` 不提示 | `invariants.py:74-199`、`patch_ops.py:98-106` | patch 删节点前检查 facts/open_items 作用域；doctor 报孤儿 scope | 1d |
+| **R6** | **图与 records 无引用完整性**。**实测** `patch remove_node b` 后 `fact.scope` 仍是 `["b"]`；`facts --node b` 报"节点不存在"，`status` 不提示 | `invariants.py:74-199`、`patch_ops.py:98-106` | **已完成**：`patch remove_node` 后立即点名列出作用域仍指向该节点的记录，并给出 `arch rescope` / `--supersedes` 两条出路；`doctor` 的孤儿作用域检查覆盖事后排查。**没有做成拒绝删除**：仓库里没有删除事实的命令，拒绝会让调用方无路可走 | 已完成 |
 | **R7** | **`fork`/`commit` 的一致性窗口**：`commit` 顺序是「校验 → 附属文件 → 写图 → 快照」，快照失败发生在写图**之后**，无 tag 对应新状态；`before_write` 无补偿 | `kernel.py:583-586`、`graph_ops.py:486-506` | 快照失败要能回滚图或安全重试；墓志延后到写图成功之后 | 1d |
 
 ---

@@ -22,7 +22,41 @@ from .graph import (
     _edge_kind, _reject_manual_super_type, _validate_edge_kind, _validate_node_role,
 )
 from .kernel import Container, GraphTx
+from .records import _read_records, _records_enabled
 from .views import op_focus
+
+
+def _orphan_scope_report(removed: List[str]) -> str:
+    """Records still pointing at a node `patch` just deleted.
+
+    Deleting the node is not refused: there is no command that deletes a fact,
+    so a refusal would strand the caller with no way forward. Instead the loss
+    is named here, at the moment it happens, rather than only being findable
+    later with `arch doctor`.
+    """
+    ids = [r for r in removed if r]
+    if not ids or not _records_enabled():
+        return ""
+    try:
+        rec = _read_records()
+    except ArchEngineError:
+        return ""
+
+    gone = set(ids)
+    hits: List[str] = []
+    for bucket, label in (("facts", "事实"), ("open_items", "待办项")):
+        for item in rec.get(bucket) or []:
+            stale = gone & set(item.get("scope") or [])
+            if stale:
+                hits.append(f"{item.get('id')}（{label}，作用域 {', '.join(sorted(stale))}）")
+    if not hits:
+        return ""
+    return (
+        "\n\n注意：以下记录的作用域仍指向已删除的节点，它们不会再出现在任何 focus 里：\n  - "
+        + "\n  - ".join(hits)
+        + "\n  用 arch rescope --id <记录ID> --scope <新作用域> 修正；"
+        "已过时的旧结论用 arch verify --supersedes 取代。"
+    )
 
 PATCH_OPS = ("add_node", "update_node", "remove_node", "add_edge", "update_edge", "remove_edge")
 PATCH_NODE_STATUSES = ("hole", "solid", "fog")
@@ -142,6 +176,7 @@ def _apply(c: Container, op: Dict[str, Any], where: str) -> str:
 def op_patch(ops: Union[str, List[Dict[str, Any]]], scope: str = "") -> str:
     """Apply low-level node / edge operations to one container, all or nothing."""
     parsed = _parse_ops(ops)
+    removed = [str(o.get("id", "")) for o in parsed if o.get("op") == "remove_node"]
     tx = GraphTx()
     c = tx.container(scope)
     feedback_ok = tx.cfg.get("allow_feedback", True)
@@ -157,5 +192,6 @@ def op_patch(ops: Union[str, List[Dict[str, Any]]], scope: str = "") -> str:
     return (
         f"已在{('子系统 ' + scope) if scope else '顶层'}应用 {len(parsed)} 个底层操作，快照 {tag}：\n  "
         + "\n  ".join(lines)
+        + _orphan_scope_report(removed)
         + "\n\n" + op_focus(scope=scope)
     )
