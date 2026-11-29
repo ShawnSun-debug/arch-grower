@@ -130,6 +130,7 @@
 | **C4** | **global 预算只警告不截断**。**实测** 上限压到 100，告警出现但 5 条事实一条不少；且 `export-task` 完全不检查预算（**实测** 2,930 字符 globals 无告警进入 worker 卡片） | `records.py:141-158`、`views.py:236` | **已完成**：`_fit_global_facts` 真截断并报剩余条数，`focus` 与 `export-task` 共用同一预算；`export-task` 增加 `global_facts_omitted` 字段。首个事实即使超限也保留——只给一条约束好过一条都不给 | 已完成 |
 | **C5** | **预算口径偏低 9%**。`_fact_chars` 只算 `text+constraint+detail`，不含 id/作用域/来源前缀；**实测** 5 条事实少计 283 字符，线性放大 | `records.py:141-158` | **已完成**：`_fact_chars` 改为量 `_fact_line(...)` 的真实渲染长度。**实测** 单条 85 → 114 字符（短正文事实偏差更大，长正文收敛到 9% 附近） | 已完成 |
 | **C6** | **重复输出**：topology 表头（`views.py:87`）与 JSON（`:126`）100% 重叠；每条 ref 路径出现 2 次 | `views.py:87/126`、`graph.py:320` | 表头只给差异项 | 0.5d |
+| **C7** | **`focus` 里 27% 的行是空值**。**实测**全新项目的 1-Hop 切片 55 行中 15 行是 `"file_path": ""`、`"last_tag": ""`、`"refs": []`、`"verify": {"level": "none", "date": ""}` | `graph.py:_node_view`、`views.py` 的 slice_payload | 序列化时省略空字段与空容器。同样预算能装更多有效信息，是 C1/C2 的乘数效应 | 0.2d |
 
 ---
 
@@ -202,25 +203,31 @@
 
 ## 11. 建议的推进顺序
 
-**第一批（约 4 人日，先止血）** —— 全部是低成本高收益，且互不冲突：
+**第一批（已完成）**：G1 + G2 编码加固、R1 fork 保护源码、R2 原子写、M1 + M2 MCP 坏帧与 ping、T1 测试提速、SKILL.md 精简。全部落地并配了回归测试。
 
-1. **G1 + G2** 编码加固（0.5d）：你的机器上现在就会崩，且 agent 调用必走管道。
-2. **R1** fork 保护源码（1d）：唯一会**丢用户代码**的地方，已复现。
-3. **R2** 原子写（0.5d）：一次中断就锁死整个项目。
-4. **M1 + M2** MCP 坏帧与 ping（0.7d）：协议级硬伤。
-5. **T1** 测试提速开关（1d）：**必须先做**，否则后面所有改动都没有可用的反馈回路。
-6. **7.1 + 7.2** SKILL.md 补硬约束并精简（0.5d）：你最初的诉求。
+**第二批（已完成）**：R4 `doctor` → R3 warn 转 strict（按要求的顺序）；C1/C2/C4/C5 上下文预算；T2 CI matrix；T3 `--version`。此外顺带完成 R5、R6、C3，G4 与 T4 做到一半（见各条备注）。
 
-**第二批（第二周）**：R4 `doctor` → R3 warn 转 strict（必须这个顺序）；C1/C2 上下文预算；T2 CI matrix；T3 `--version`。
-
-**第三批**：P6 性能、P7 看板重构、P8 方向性探索。
+**第三批（未开工）**：G6 空洞熔断默认值（新项目首条 `add-node` 必被拒）、R7 快照与写图的一致性窗口、M3/M5/M6/M9 的 MCP 健壮性、T8 文档与命令面的一致性校验，以及 §13 的新方向。
 
 ---
 
 ## 12. 未验证与存疑
 
-- 全量 177 个测试**未在本机跑完**（`test_arch_cli` 超 25 分钟已终止），所以「通过与否」只在上游 Linux 环境有结论。
+- 全量 **204 例测试**现在本机 **33–55s 全绿**（T1 之前 `test_arch_cli` 单文件超 25 分钟，故本条的原始结论已过期）。CI 工作流已写好但**未在 GitHub 上真正跑过**，Windows 作业能否通过没有实测证据。
+- **状态文件没有 schema 版本**，所以「老项目升级后是否兼容」这件事目前无法验证——只有等真发生结构变更才会暴露（见 §13 S1）。
 - R1 已复现，但**未验证**其他命令（`sync-manual`、`reset-node`）是否同样会改源码。
 - P6 的延迟目标是在本机（Windows + Defender 实时扫描）测的，Linux 上 git 调用约 5–10ms，收益比例会小很多。
 - 看板的 2090 行 / 83% JS 是 `wc -l` 口径，未做圈复杂度分析。
 - `T5 pyproject` 会改动目录布局，需要同时兼容「git clone 当技能用」和「pip 安装」两条路径，风险中等，建议放在 CI 与文档稳定之后。
+
+---
+
+## 13. 复盘新增（2026-11-29，融合 grilling 后重新审视，均未开工）
+
+| # | 问题 | 证据 | 建议 | 工作量 |
+| :--- | :--- | :--- | :--- | :--- |
+| **S1** | **状态文件没有 schema 版本**。`graph.json` / `records.json` 无 version 字段，`common.py` 里只有 `_migrate_legacy_shadow_git` 处理影子目录布局。结构一旦变更，就无法区分「老文件」与「坏文件」 | `common.py:_load_graph`、`common.py:243` | 顶层加 `schema: 1`；加载时缺省视为 1、写出时补齐。先只做骨架，不做任何迁移。**越晚做越贵**，因为老项目将无法与新项目区分 | 2h |
+| **S2** | **blocking 的未决 decision 不阻止派活**。`references/grilling.md` 要求「未决 blocking 项存在时不要 export-task」，但引擎不检查，靠 agent 自觉 | `views.py:op_export_task`、`references/grilling.md` | `op_export_task` 检查该节点作用域内的 blocking open items，存在即拒绝并列出 ID；给 `--force` 逃生。这是 grilling 从「建议」变成「约束」的最后一环 | 0.5d |
+| **S3** | **md 双写是结构债**。`records.json` 与 3 个 md 双写，为此养了 `_pending_md_edits` 手改检测、`migrate-records` 导入、`legacy` 分块待处理一整套子系统，全为弥合两份真相 | `records.py:_save_records`、`migration.py`、`record_ops.py:op_legacy` | 长期把 md 降级为**纯导出**（生成但不回读），砍掉 legacy 分支。**不建议现在动**：需先有 S1 的 schema 兜底，否则迁移路径没有安全网 | 3d |
+
+**与既有条目的关系**：`focus` 不解释「为什么选这个洞」属于 §10 第一条「AI 智能度」的范畴（在 `focus` 输出里附一句选择理由即可），不另开条目；看板的单文件可维护性问题见 §9 P7。
