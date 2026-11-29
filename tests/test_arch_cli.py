@@ -11,10 +11,10 @@ import json
 import os
 import re
 import subprocess
-from collections import Counter
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -318,8 +318,9 @@ class FoldTest(EngineTestCase):
         self.assertIsNone(arch_cli._find_walking_skeleton(self.graph()))
 
     def _custom_graph(self, solids, holes, edges) -> None:
-        mk = lambda i, st: {"id": i, "label": i, "status": st, "type": "port",
-                            "spec": "", "file_path": "", "last_tag": ""}
+        def mk(i, st):
+            return {"id": i, "label": i, "status": st, "type": "port",
+                    "spec": "", "file_path": "", "last_tag": ""}
         g = self.graph()
         g["nodes"] = [mk(i, "solid") for i in solids] + [mk(i, "hole") for i in holes]
         g["edges"] = [{"from": u, "to": v, "contract": "c"} for u, v in edges]
@@ -2559,7 +2560,10 @@ class RecordsCrashRecoveryTest(EngineTestCase):
 
     def _assert_consistent(self) -> None:
         from arch_engine.records import (
-            _md_digest, _pending_md_edits, _read_records, _rendered_files,
+            _md_digest,
+            _pending_md_edits,
+            _read_records,
+            _rendered_files,
         )
         rec = _read_records()
         self.assertEqual(_pending_md_edits(rec), [], "修复后不应再有未决手改")
@@ -2689,7 +2693,7 @@ class BootstrapSelfContainedTest(EngineTestCase):
         )
 
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace")[:400])
-        [resp] = [json.loads(l) for l in proc.stdout.decode("utf-8").splitlines() if l.strip()]
+        [resp] = [json.loads(line) for line in proc.stdout.decode("utf-8").splitlines() if line.strip()]
         self.assertEqual(resp["result"], {}, "内嵌的那份服务端必须真的能应答")
 
 

@@ -28,3 +28,15 @@ jobs:
       # 刻意不设 PYTHONIOENCODING，让 Windows 作业真正验证管道编码修复。
       - name: Run the suite
         run: python -m unittest discover -s tests -v
+
+  lint:
+    name: ruff check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install ruff
+      # pyproject.toml 里有 [tool.ruff]，配了就要跑，否则标准只会静静漂移。
+      - run: ruff check scripts tests

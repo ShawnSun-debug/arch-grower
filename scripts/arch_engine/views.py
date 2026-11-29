@@ -6,25 +6,68 @@ from collections import Counter
 from typing import Any, Dict, List, Optional
 
 from .common import (
-    ARCH_DIR, ArchEngineError, DEFAULT_EXPORT_TASK_CHAR_LIMIT, DEFAULT_FOCUS_CHAR_LIMIT,
-    ENGINE_VERSION, FOCUS_FOG_LIMIT, FOCUS_NEIGHBOR_LIMIT, GRAVEYARD_FILE, GROUND_TRUTH_FILE,
-    SEED_FILE, _load_config, _load_config_if_any, _load_graph, _shadow_enabled,
+    ARCH_DIR,
+    DEFAULT_EXPORT_TASK_CHAR_LIMIT,
+    DEFAULT_FOCUS_CHAR_LIMIT,
+    ENGINE_VERSION,
+    FOCUS_FOG_LIMIT,
+    FOCUS_NEIGHBOR_LIMIT,
+    GRAVEYARD_FILE,
+    GROUND_TRUTH_FILE,
+    SEED_FILE,
+    ArchEngineError,
+    _load_config,
+    _load_config_if_any,
+    _load_graph,
+    _shadow_enabled,
 )
 from .graph import (
-    IMPL_LEVELS, IMPL_TEXT, SOLID_STATUSES, VERIFY_LEVELS, VERIFY_TEXT, _check_node_drift,
-    _container_edges, _container_nodes, _container_topology, _container_warnings, _edge_kind,
-    _find_any_node, _find_walking_skeleton, _get_node, _is_super_ready, _iter_all_nodes,
-    _max_subtree_depth, _next_focus_hole, _node_state, _node_view, _parent_container_of,
-    _public_edge, _resolve_container, _skeleton_banner, _state_text,
+    IMPL_LEVELS,
+    IMPL_TEXT,
+    SOLID_STATUSES,
+    VERIFY_LEVELS,
+    VERIFY_TEXT,
+    _check_node_drift,
+    _container_edges,
+    _container_topology,
+    _container_warnings,
+    _edge_kind,
+    _find_any_node,
+    _find_walking_skeleton,
+    _get_node,
+    _is_super_ready,
+    _iter_all_nodes,
+    _max_subtree_depth,
+    _next_focus_hole,
+    _node_state,
+    _node_view,
+    _parent_container_of,
+    _public_edge,
+    _resolve_container,
+    _skeleton_banner,
+    _state_text,
 )
 from .records import (
-    NOT_MIGRATED_HINT, _active_facts, _budget_warning, _context_keys, _fact_line,
-    _fit_global_facts, _global_fact_budget, _grave_line, _is_global, _load_records, _matches,
-    _open_line, _pending_md_edits, _read_records, _records_enabled, _scope_text, _superseded_ids,
+    NOT_MIGRATED_HINT,
+    _active_facts,
+    _budget_warning,
+    _context_keys,
+    _fact_line,
+    _fit_global_facts,
+    _global_fact_budget,
+    _grave_line,
+    _is_global,
+    _load_records,
+    _matches,
+    _open_line,
+    _pending_md_edits,
+    _read_records,
+    _records_enabled,
+    _scope_text,
+    _superseded_ids,
     legacy_hint,
 )
 from .refs import _resolve_ref
-
 
 # `arch doctor` maps each invariant to the command that actually repairs it.
 _FIX_HINTS = {
@@ -511,7 +554,8 @@ def op_facts(node_id: str = "", all_scopes: bool = False, with_superseded: bool 
     rec = _load_records()
     gone = _superseded_ids(rec)
     facts = rec["facts"] if with_superseded else _active_facts(rec)
-    line = lambda f, **kw: _fact_line(f, superseded_by=gone.get(f["id"], ""), **kw)
+    def line(f, **kw):
+        return _fact_line(f, superseded_by=gone.get(f["id"], ""), **kw)
 
     if node_id:
         graph = _load_graph()

@@ -127,10 +127,11 @@ class PatchTest(PatchTestCase):
         Path("ops.json").write_text(json.dumps([{"op": "add_node", "id": "f", "label": "F", "status": "fog"}]),
                                     encoding="utf-8")
         cli = [sys.executable, str(SCRIPTS / "arch_cli.py")]
-        res = subprocess.run(cli + ["patch", "--file", "ops.json"], capture_output=True, text=True)
+        res = subprocess.run(cli + ["patch", "--file", "ops.json"], capture_output=True, text=True,
+                             encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stderr)
         res = subprocess.run(cli + ["patch", "--ops", '[{"op":"remove_node","id":"f"}]'],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertNotIn("f", {n["id"] for n in self.disk()["nodes"]})
 

@@ -16,5 +16,5 @@
 - **零第三方依赖是硬约束**：只用标准库。不要引入 `requirements.txt`、pytest 或打包依赖。
 - **`ARCH_*` 环境变量是测试接缝**：已有 `ARCH_INVARIANTS=off|warn|strict`、`ARCH_SHADOW=off|on`。新增同类开关照此模式，并在 `common.py` 里读。
 - **测试**：`python -m unittest discover -s tests`（约 1 分钟，177+ 例）。写图的用例默认 `ARCH_SHADOW=off`；真需要断言快照的用基类属性 `shadow = "on"`、`shadow_tests = {...}` 或 `@with_shadow`。
-- **提交信息**：中文正文 + conventional 前缀（`fix(stdio): …`）。文档与注释同样用中文。
+- **提交信息**：中文正文 + conventional 前缀（`fix(stdio): …`）。文档与注释同样用中文。提交前有钩子（`.githooks/`，经 `core.hooksPath` 挂载）跑全量测试，挂了先修测试再提交。
 - **改行为必须带回归测试**：本仓库的既有惯例是每个修复配一个点名场景的用例。
