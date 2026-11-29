@@ -2004,5 +2004,75 @@ class StdioEncodingTest(unittest.TestCase):
         self.assertIn("❌".encode(), res.stdout)
 
 
+class DoctorTest(EngineTestCase):
+    """`arch doctor` is the prerequisite for flipping ARCH_INVARIANTS to strict."""
+
+    def _corrupt_graph(self) -> None:
+        path = Path(".arch") / "graph.json"
+        graph = json.loads(path.read_text(encoding="utf-8"))
+        node_id = graph["nodes"][0]["id"]
+        graph["edges"].append({"from": node_id, "to": node_id, "kind": "primary"})
+        path.write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def test_healthy_project_reports_no_violations(self) -> None:
+        out = arch_cli.op_doctor()
+        self.assertIn("OK：没有发现违规。", out)
+        self.assertIn("OK：没有失效作用域。", out)
+        self.assertNotIn("[GraphInvariant:", out)
+
+    def test_self_loop_is_reported_with_repair_command_and_file_is_untouched(self) -> None:
+        self._corrupt_graph()
+        path = Path(".arch") / "graph.json"
+        before = path.read_bytes()
+
+        out = arch_cli.op_doctor()
+
+        self.assertIn("[GraphInvariant:I3]", out)
+        self.assertIn("arch disconnect", out)
+        self.assertEqual(before, path.read_bytes(), "doctor 必须只读")
+
+    def test_warn_mode_is_flagged_as_still_writing_broken_graphs(self) -> None:
+        self._corrupt_graph()
+        with mock.patch.dict(os.environ, {"ARCH_INVARIANTS": "warn"}):
+            out = arch_cli.op_doctor()
+        self.assertIn("ARCH_INVARIANTS=warn", out)
+        self.assertIn("warn 模式下这些违规仍会被写盘", out)
+
+    def test_scope_pointing_at_missing_node_is_reported(self) -> None:
+        path = Path(".arch") / "records.json"
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        rec.setdefault("facts", []).append(
+            {
+                "id": "GT-999", "fact": "孤儿作用域", "constraint": "",
+                "scope": ["deleted_node"], "source": "", "date": "2026-01-01",
+            }
+        )
+        path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        out = arch_cli.op_doctor()
+
+        self.assertIn("GT-999 → deleted_node", out)
+        self.assertIn("arch rescope", out)
+
+    def test_arch_root_pins_project_root_from_another_directory(self) -> None:
+        project = os.getcwd()
+        cli = str(Path(__file__).resolve().parent.parent / "scripts" / "arch_cli.py")
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONIOENCODING", "PYTHONUTF8")}
+        env["ARCH_ROOT"] = project
+        env["ARCH_SHADOW"] = "off"
+        with tempfile.TemporaryDirectory() as elsewhere:
+            res = subprocess.run(
+                [sys.executable, cli, "doctor"], cwd=elsewhere, capture_output=True, env=env,
+            )
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        self.assertIn("arch doctor", res.stdout.decode("utf-8", "replace"))
+
+    def test_mcp_exposes_doctor_in_basic_mode(self) -> None:
+        import arch_mcp
+
+        names = [t["name"] for t in arch_mcp._tools_for_mode("basic")]
+        self.assertIn("arch_doctor", names)
+
+
 if __name__ == "__main__":
     unittest.main()

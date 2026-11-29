@@ -387,6 +387,14 @@ TOOLS: List[Dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
+        "name": "arch_doctor",
+        "description": (
+            "只读健康检查：列出图不变式违规（I1–I11）与各自的修复命令、指向已不存在节点的记录作用域，"
+            "以及 git / 影子快照 / 内嵌引擎版本等运行环境项。行为可疑、或 fork / fold / unfold 报错之后先跑它。"
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
         "name": "arch_migrate_records",
         "description": (
             "把旧格式 ground_truth.md / graveyard.md 原文按条目 / 标题切块，一字不改地存为待处理记录（幂等）。"
@@ -742,6 +750,8 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return engine.op_facts(args.get("node_id", ""), bool(args.get("all")), bool(args.get("with_superseded")))
     if name == "arch_status":
         return engine.op_status()
+    if name == "arch_doctor":
+        return engine.op_doctor()
     if name == "arch_migrate_records":
         return engine.op_migrate_records()
     if name == "arch_rescope":

@@ -1,11 +1,13 @@
 """Read-only views: the focus slice, export-task cards, facts and status."""
 
 import json
+import shutil
 from collections import Counter
 from typing import Any, Dict, List, Optional
 
 from .common import (
-    ArchEngineError, GRAVEYARD_FILE, GROUND_TRUTH_FILE, SEED_FILE, _load_config, _load_graph,
+    ARCH_DIR, ArchEngineError, ENGINE_VERSION, GRAVEYARD_FILE, GROUND_TRUTH_FILE, SEED_FILE,
+    _load_config, _load_config_if_any, _load_graph, _shadow_enabled,
 )
 from .graph import (
     IMPL_LEVELS, IMPL_TEXT, SOLID_STATUSES, VERIFY_LEVELS, VERIFY_TEXT, _check_node_drift,
@@ -20,6 +22,88 @@ from .records import (
     _pending_md_edits, _read_records, _records_enabled, _scope_text, _superseded_ids, legacy_hint,
 )
 from .refs import _resolve_ref
+
+
+# `arch doctor` maps each invariant to the command that actually repairs it.
+_FIX_HINTS = {
+    "I1": "节点 ID 必须全局唯一：用 arch patch 重命名重复的那个",
+    "I2": "边的两端必须同属一个容器：跨层连线用 connect 重建，或先 fold/unfold 调整层级",
+    "I3": "不允许自环：用 arch disconnect 去掉 from == to 的边",
+    "I4": "同一对节点之间只允许一条边：disconnect 去掉重复的，或用 set-edge-contract 改契约",
+    "I5": "枚举值非法：status / role / kind / topology 只接受常量表内的值，用对应命令重设",
+    "I6": "super_node 形态非法：折叠与展开必须走 fold / unfold，不要手工增删 children",
+    "I7": "entry_children / exit_children 必须指向本 super_node 的直接子节点且非空：重新 fold",
+    "I8": "parent_ports 里有失效 ID：在该子系统内重做一次 fold/unfold 会重建端口；旧图可忽略",
+    "I9": "边的 members 溯源对不上（通常来自一次折叠）：unfold 后重新 fold",
+    "I11": "嵌套深度超过 preset 上限：用 arch config 放宽 max_depth，或减少一层折叠",
+}
+
+
+def op_doctor() -> str:
+    """Read-only health report: graph invariants, record scopes, runtime."""
+    from .invariants import invariants_mode, validate_graph  # lazy: keeps the import graph flat
+
+    graph = _load_graph()
+    cfg = _load_config_if_any()
+    violations = validate_graph(graph, cfg)
+    errors = [v for v in violations if v.severity == "error"]
+    softs = [v for v in violations if v.severity != "error"]
+    mode = invariants_mode()
+
+    out: List[str] = ["# arch doctor", "", f"## 图结构 (ARCH_INVARIANTS={mode})"]
+    if not violations:
+        out.append("OK：没有发现违规。")
+    else:
+        out.append(f"{len(errors)} 个硬错误 / {len(softs)} 个软告警")
+        for v in errors + softs:
+            out.append(f"- {v} [{v.severity}]")
+            hint = _FIX_HINTS.get(v.code)
+            if hint:
+                out.append(f"  → {hint}")
+        if mode != "strict":
+            out.append("")
+            out.append(
+                "注意：warn 模式下这些违规仍会被写盘并打快照。修完后可用 "
+                "ARCH_INVARIANTS=strict 让引擎直接拦截。"
+            )
+
+    known = set()
+    for node in _iter_all_nodes(graph.get("nodes") or []):
+        if node.get("id"):
+            known.add(node["id"])
+        if node.get("stage"):
+            known.add(node["stage"])
+
+    orphans: List[str] = []
+    rec = _load_records(False) if _records_enabled() else None
+    if rec:
+        for bucket in ("facts", "open_items"):
+            for item in rec.get(bucket) or []:
+                for scope in item.get("scope") or []:
+                    if scope and scope != "global" and scope not in known:
+                        orphans.append(f"{item.get('id')} → {scope}")
+
+    out.append("")
+    out.append("## 记录作用域")
+    if orphans:
+        out.append(f"{len(orphans)} 条作用域指向已不存在的节点/阶段：")
+        out.extend(f"- {o}" for o in orphans)
+        out.append("  → 用 arch rescope --id <记录ID> --scope <新作用域> 修正")
+    else:
+        out.append("OK：没有失效作用域。")
+
+    out.append("")
+    out.append("## 运行环境")
+    out.append(f"- git：{'可用' if shutil.which('git') else '缺失（快照与 fork 不可用）'}")
+    out.append(f"- 影子快照：{'开启' if _shadow_enabled() else '关闭（ARCH_SHADOW=off）'}")
+    version_file = ARCH_DIR / "scripts" / "VERSION"
+    if version_file.exists():
+        embedded = version_file.read_text(encoding="utf-8").strip()
+        if embedded == ENGINE_VERSION:
+            out.append(f"- 内嵌引擎：{embedded}（与本机一致）")
+        else:
+            out.append(f"- 内嵌引擎：{embedded}，本机 {ENGINE_VERSION} → 重跑 arch bootstrap")
+    return "\n".join(out)
 
 
 def _boundary_edges(graph: Dict[str, Any], scope: str) -> Dict[str, List[Dict[str, Any]]]:

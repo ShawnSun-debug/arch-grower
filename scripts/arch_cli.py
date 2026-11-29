@@ -9,12 +9,13 @@ arguments and prints what the operations return.
 """
 
 import argparse
+import os
 import sys
 
 from arch_engine import (
     ArchEngineError, EDGE_KINDS, ENGINE_VERSION, NODE_ROLES, PRESETS, TOPOLOGIES,
     op_activate_node, op_add_node, op_bootstrap, op_collapse, op_commit_node, op_config,
-    op_connect, op_deactivate_node, op_disconnect, op_export_task, op_export_ui, op_facts,
+    op_connect, op_deactivate_node, op_disconnect, op_doctor, op_export_task, op_export_ui, op_facts,
     op_focus, op_fold, op_fork, op_graveyard_add, op_ground, op_init, op_legacy,
     op_migrate_records, op_open_add, op_open_list, op_open_resolve, op_patch, op_promote, op_rescope,
     op_reset_node, op_set_edge_contract, op_set_node_state, op_status, op_sync_manual,
@@ -79,8 +80,21 @@ def _configure_stdio() -> None:
             pass
 
 
+def _apply_arch_root() -> None:
+    """`ARCH_ROOT` pins the project root, mirroring arch_mcp's stdio entry.
+
+    The engine resolves every path relative to CWD (`.arch/graph.json`), so a
+    CLI run from anywhere else silently creates or inspects a project in the
+    wrong folder. MCP has always honoured this variable; the CLI now does too.
+    """
+    root = os.environ.get("ARCH_ROOT", "").strip()
+    if root:
+        os.chdir(os.path.expanduser(root))
+
+
 def main() -> None:
     _configure_stdio()
+    _apply_arch_root()
     parser = argparse.ArgumentParser(
         description="Autoregressive Architecture State Machine CLI",
         epilog="标 [advanced] 的命令需要 advanced 模式：arch config --mode advanced（basic 模式只走流水线最小路径）。",
@@ -242,6 +256,7 @@ def main() -> None:
     p_facts.add_argument("--with-superseded", action="store_true")
 
     sub.add_parser("status", help="项目进度总览：拓扑/预设、节点实现/验证、待办项、记录统计")
+    sub.add_parser("doctor", help="健康检查（只读）：图不变式违规与修复建议、失效的记录作用域、运行环境")
     sub.add_parser("migrate-records", help="把旧格式 ground_truth.md / graveyard.md 原文切块存入 .arch/records.json 待处理（幂等）")
 
     p_grave = sub.add_parser("graveyard", help="墓志：add 记录废弃方案（不重置节点）")
@@ -393,6 +408,8 @@ def main() -> None:
             print(op_facts(args.node, args.all, args.with_superseded))
         elif args.cmd == "status":
             print(op_status())
+        elif args.cmd == "doctor":
+            print(op_doctor())
         elif args.cmd == "migrate-records":
             print(op_migrate_records())
         elif args.cmd == "graveyard":
