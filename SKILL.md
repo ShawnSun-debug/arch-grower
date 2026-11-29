@@ -1,6 +1,6 @@
 ---
 name: arch-grower
-description: Progressive, autoregressive architecture facilitator. Use when starting from a vague idea, iteratively growing an architecture graph via trade-off binary questions, verifying real-world constraints, or delegating isolated sub-agents to implement and hot-swap nodes.
+description: Progressive, autoregressive architecture facilitator. Use when starting from a vague idea, iteratively growing an architecture graph via trade-off binary questions, grilling requirements before each round, verifying real-world constraints, or delegating isolated sub-agents to implement and hot-swap nodes.
 ---
 
 # 渐进式架构推演引导员 (`arch-grower`)
@@ -12,7 +12,7 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 - **状态只经 CLI / MCP 修改**。绝不用编辑工具直接改写 `.arch/graph.json` 或 `.arch/records.json`；`ground_truth.md`、`graveyard.md`、`open_items.md` 由工具生成，只读，不要手改。
 - **主对话不读业务源码、不写实现、不贴长报错**。编码、测试、排错一律派给临时子代理，主对话保留架构决策。
 - **`focus` 先行**。任务开始、状态变更、上下文压缩后，先用 `arch focus`（或 `focus --node <id>`）取切片，再动手。
-- **人定策略，机定机制**。只向用户确认业务方向与技术权衡；依赖选型、重试参数、内部命名按最佳实践自行补齐。
+- **人定策略，机定机制**。只向用户确认业务方向与代价取舍；依赖选型、重试参数、内部命名按最佳实践自行补齐。需要环境事实（现有代码怎么写、某库是否支持）就派子代理去查，不要问用户。
 
 ## 首次唤醒
 
@@ -35,10 +35,21 @@ python .arch/scripts/arch_cli.py <命令>                                     # 
 
 行为可疑、或 `fork` / `fold` / `unfold` 报错后，先跑 `arch doctor`：它只读，一段式列出图不变式违规及各自的修复命令、指向已删除节点的记录作用域、以及运行环境。
 
+## 需求对齐（每轮必做）
+
+不要把用户的第一句框架当前提——那份设计可能根本没人要。**每轮先问清需求边界，再给 A/B**：
+
+- 一轮一个问题组，用一次 `ask_user_question` 承载（不是一个问题一次），推荐项排第一并写清代价；被跳过的回答不算数，本轮结束时在正文里重提。
+- 只问方向与代价（为谁解决什么 / 不做什么 / 失败怎么办 / 怎么算成功）；机制自己定，事实派子代理查。
+- 问清的写成 `verify --scope <节点>`，没问清的挂 `open add --kind decision --blocking`——别让结论留在会话里蒸发。
+- 用户意图已经足够具体时直接进 A/B，别把对齐做成流程税。
+
+细则与四个必问维度见 `references/grilling.md`。
+
 ## 主循环
 
 1. **初始化**：`init` 生成带 3 个待定节点（🟡）的流水线骨架。
-2. **每轮输出**：当前焦点的 1-Hop 切片（🟢 已定 / 🟡 待定 / ⚪ 储备），加上针对待定节点的**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。需要全局时 `export-ui` 导出看板并给出路径。
+2. **每轮先对齐、再给权衡**：先取当前焦点的 1-Hop 切片（🟢 已定 / 🟡 待定 / ⚪ 储备），按 `references/grilling.md` 问清该节点的需求边界，再给出**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。需要全局时 `export-ui` 导出看板并给出路径。
 3. **用户确认后**：`collapse` 固化节点规范；补连线 `connect`（`--kind feedback` 表示回流）、移除 `disconnect`、改契约 `set-edge-contract`；发散想法 `add-node --status fog`，下线已有节点 `deactivate`（无法缝合时引擎留占位节点），需要时 `activate` 接回。新节点可带 `--stage`、`--role entry|exit`。
 4. **贯通之后才升级**：出现折叠/子系统相关护栏告警、系统本质是星形或环形、或返回 `[ADVANCED_MODE_REQUIRED]` 时，先读 `references/advanced.md`，向用户说明理由，同意后 `config --mode advanced`。不要为"以后可能用到"提前升级。
 
@@ -59,6 +70,7 @@ python .arch/scripts/arch_cli.py <命令>                                     # 
 
 ## 按需路由
 
+- 需求对齐：一轮怎么问、四个必问维度、问完落到哪 → `references/grilling.md`
 - 系统学习或演练完整流程 → `references/onboarding_tutorial.md`
 - advanced 模式、折叠/拆分子系统、`patch` 底层修补、迁移旧记录、收窄事实作用域 → `references/advanced.md`
 - 流水线/星形/环形拓扑的选择与 `preset` 护栏 → `references/topology_patterns.md`
