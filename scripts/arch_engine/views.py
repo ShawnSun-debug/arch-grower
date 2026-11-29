@@ -305,8 +305,6 @@ def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = Fal
         "neighbors": [_compact_node(_node_view(nodes[nid])) for nid in shown_neighbors if nid in nodes],
         "fog_backlog": [{"id": f["id"], "label": f["label"]} for f in shown_fog],
     }
-    if topo != "pipeline" or scope:
-        slice_payload["topology"] = topo
     if scope:
         boundary = _boundary_edges(graph, scope)
         slice_payload["scope"] = scope

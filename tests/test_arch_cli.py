@@ -2534,6 +2534,15 @@ class RequiredArgsDeclarationTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
+class FocusPayloadRedundancyTest(EngineTestCase):
+    """表头已经给出 topology 时，切片里再写一遍是纯重复。"""
+
+    def test_slice_does_not_repeat_the_topology_field(self) -> None:
+        out = arch_cli.op_focus()
+
+        self.assertNotIn('"topology"', out, "topology 由表头负责，切片不该再带一份")
+
+
 class FuzzScriptHygieneTest(unittest.TestCase):
     """tests/fuzz_ops.py 是脚本，不是测试模块：导入不能跑 fuzz，缺参不能抛 IndexError。"""
 
