@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 # Every regression test doubles as an invariant check: any op that writes a
 # structurally broken graph fails here instead of only warning.
 os.environ.setdefault("ARCH_INVARIANTS", "strict")
+# A user's exported ARCH_ROOT would redirect every CLI subprocess these tests spawn.
+os.environ.pop("ARCH_ROOT", None)
 # Shadow Git snapshots spawn about six git processes per write (~0.5s on
 # Windows) and dominate test runtime. Only fork / bootstrap / drift tests need
 # real snapshots; everything else runs with ARCH_SHADOW=off.
@@ -2258,6 +2260,32 @@ class VersionFlagTest(EngineTestCase):
         self.assertIn("arch-grower", text)
         self.assertIn(arch_cli.ENGINE_VERSION, text)
         self.assertEqual(before, Path(".arch/graph.json").read_bytes())
+
+
+class HoleCircuitBreakerTest(EngineTestCase):
+    """`init` seeds 3 holes, so the cap must leave room for the first add-node."""
+
+    def test_first_add_node_after_init_is_accepted(self) -> None:
+        arch_cli.op_add_node("extra", "额外分支", "待定", after_node="entry_input")
+        ids = [n["id"] for n in arch_cli._load_graph()["nodes"]]
+        self.assertIn("extra", ids)
+
+    def test_circuit_breaker_explains_current_limit_and_how_to_raise(self) -> None:
+        arch_cli.op_config(max_active_holes=3)
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_add_node("extra", "额外分支", "待定")
+
+        msg = str(ctx.exception)
+        self.assertIn("当前 3 / 上限 3", msg)
+        self.assertIn("preset standard", msg)
+        self.assertIn("--max-active-holes", msg)
+        self.assertIn("fog", msg)
+
+    def test_fog_nodes_are_never_blocked_by_the_cap(self) -> None:
+        arch_cli.op_config(max_active_holes=3)
+        arch_cli.op_add_node("idea", "备选想法", "以后再说", status="fog")
+        self.assertIn("idea", [n["id"] for n in arch_cli._load_graph()["nodes"]])
 
 
 if __name__ == "__main__":

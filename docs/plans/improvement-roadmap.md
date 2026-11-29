@@ -83,7 +83,7 @@
 | **G3** | **git 是硬依赖但无预检**。PATH 去掉 git 后 `init` 抛裸 `FileNotFoundError: [WinError 2]` traceback，不是 `ArchEngineError` 的 JIT 文案 | `common.py:258-264` | **部分完成**：`arch doctor` 已报告 git 是否可用；`init` 本身仍会抛裸 traceback | 待续 |
 | **G4** | **CLI 不认 `ARCH_ROOT`**，只认 cwd（`ARCH_DIR = Path(".arch")` 相对 cwd）；只有 MCP 读了 `ARCH_ROOT` 且是 `os.chdir`，无存在性校验 | `common.py:13`、`arch_mcp.py:26-28` | **部分完成**：CLI 已支持 `ARCH_ROOT`（与 MCP 同语义）；目录存在性校验与文档说明仍未做 | 待续 |
 | **G5** | 文档命令在 Windows 常用 `python3`（多数官方安装只有 `python` / `py -3`） | `README.md:268`、`:281`、`:297`、`:302`、`SKILL.md:50`、`:55` | **部分完成**：`SKILL.md`（仓库版 + 已安装版）已全部改为 `python`；`README.md` 四处仍是 `python3` | 待续 |
-| **G6** | **空洞熔断默认值 = 初始骨架空洞数**。`init` 生成 3 个空洞，`max_active_holes` 默认也是 3，于是新项目**第一条 `add-node` 必被拒**（**实测**） | `graph_ops.py:412-416`、`graph.py:709` | 要么 `init` 只生成 2 个空洞，要么首轮放宽到 4；至少在错误文案里点明"当前 3/3" | 0.5d |
+| **G6** | **空洞熔断默认值 = 初始骨架空洞数**。`init` 生成 3 个空洞，`max_active_holes` 默认也是 3，于是新项目**第一条 `add-node` 必被拒**（**实测**） | `graph_ops.py:412-416`、`graph.py:709` | **已完成**：上限统一为「骨架 3 + 1」——standard/lean/agent 4、platform 5，`MAX_ACTIVE_HOLES` 成为唯一常量（四处硬编码的 `3` 兜底也已收敛）。熔断文案改为「当前 N / 上限 M（preset X）」并给出 collapse / fog / `config --max-active-holes` 三条出路。**实测**新项目首条 `add-node` 通过，第二条正确熔断 | 已完成 |
 
 ---
 
@@ -161,7 +161,7 @@
 ### 7.3 判断标准（给后续维护用）
 
 - **删**：模型的先验已覆盖的通用工程常识（"不要贴长日志""先设计后编码"）。
-- **留**：不加就会犯错的硬约束。例如「禁止直接覆写 `graph.json`/`records.json`」「先 `focus` 再操作」「抑制空洞上限 3」。
+- **留**：不加就会犯错的硬约束。例如「禁止直接覆写 `graph.json`/`records.json`」「先 `focus` 再操作」。
 - **移**：长流程细节移到 `references/`，SKILL.md 只留一行指针。
 
 `references/` 判断：`stage_patterns` 与 `topology_patterns` 一横一纵，**不合并**；`onboarding_tutorial` 该压不必删。

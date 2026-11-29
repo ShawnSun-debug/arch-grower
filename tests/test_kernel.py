@@ -14,6 +14,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 os.environ.setdefault("ARCH_INVARIANTS", "strict")
+# A user's exported ARCH_ROOT would redirect any CLI subprocess these tests spawn.
+os.environ.pop("ARCH_ROOT", None)
 # Kernel tests never assert on snapshots: skip the git subprocess per write.
 os.environ.setdefault("ARCH_SHADOW", "off")
 

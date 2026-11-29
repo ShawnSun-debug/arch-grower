@@ -40,7 +40,7 @@ SHADOW_STATE_FILES = (
     GROUNDING_FILE,
 )
 
-MAX_ACTIVE_HOLES = 3
+MAX_ACTIVE_HOLES = 4  # `init` seeds a 3-node walking skeleton, so the cap must leave it one slot of headroom
 MAX_UNFOLDED_SOLID = 7
 DEFAULT_GLOBAL_FACT_LIMIT = 3000   # characters of active `global` facts before warning
 REF_WHOLE_FILE_LIMIT = 4000        # a ref without '#section' is inlined only when this small
@@ -75,7 +75,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "max_chain_len": 5,
         "max_hub_degree": 4,
         "max_cycle_len": 4,
-        "max_active_holes": 2,
+        "max_active_holes": 4,
         "max_unfolded_solid": 5,
         "auto_bridge_limit": 2,
         "allow_feedback": False,
@@ -88,7 +88,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "max_chain_len": 6,
         "max_hub_degree": 6,
         "max_cycle_len": 6,
-        "max_active_holes": 3,
+        "max_active_holes": 4,
         "max_unfolded_solid": 7,
         "auto_bridge_limit": 4,
         "allow_feedback": True,
@@ -101,7 +101,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "max_chain_len": 8,
         "max_hub_degree": 8,
         "max_cycle_len": 6,
-        "max_active_holes": 4,
+        "max_active_holes": 5,
         "max_unfolded_solid": 9,
         "auto_bridge_limit": 4,
         "allow_feedback": True,

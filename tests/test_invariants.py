@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 # Shadow Git snapshots dominate runtime and are unrelated to invariant checks.
 os.environ.setdefault("ARCH_SHADOW", "off")
+# A user's exported ARCH_ROOT would redirect any CLI subprocess these tests spawn.
+os.environ.pop("ARCH_ROOT", None)
 
 import arch_cli  # noqa: E402
 from arch_engine import ArchEngineError  # noqa: E402

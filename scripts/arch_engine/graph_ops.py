@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from .common import (
-    ARCH_DIR, ArchEngineError, BASIC_PRESETS, CONFIG_FILE, ENGINE_VERSION, MODES, _mode_for, GRAVEYARD_FILE, GROUNDING_FILE,
+    ARCH_DIR, ArchEngineError, BASIC_PRESETS, CONFIG_FILE, ENGINE_VERSION, MAX_ACTIVE_HOLES, MODES, _mode_for, GRAVEYARD_FILE, GROUNDING_FILE,
     GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, SEED_FILE, _default_config, _init_shadow_git, _load_graph,
     _run_shadow_git, _save_config, _shadow_commit, _shadow_enabled, _today, _tracked_arch_extras,
 )
@@ -409,12 +409,14 @@ def op_add_node(
         if ref:
             c.get(ref)
 
-    max_holes = int(cfg.get("max_active_holes", 3))
+    max_holes = int(cfg.get("max_active_holes", MAX_ACTIVE_HOLES))
     holes = [n for n in c.nodes if n["status"] == "hole"]
     if status == "hole" and len(holes) >= max_holes:
         raise ArchEngineError(
-            f"[CircuitBreakerError] 未决空洞已达上限 ({max_holes})！"
-            "JIT 指令：禁止继续新增 '?' 空洞，必须先通过 collapse 收敛现有空洞，或将非核心想法设为 status='fog'。"
+            f"[CircuitBreakerError] 未决空洞已达上限：当前 {len(holes)} / 上限 {max_holes}"
+            f"（preset {cfg.get('preset', 'standard')}）。\n"
+            "JIT 指令：先 arch collapse 把现有空洞收敛成已定节点；只是备选想法就建成 "
+            "status='fog' 储备节点——fog 不计入空洞上限。确需放宽：arch config --max-active-holes N。"
         )
 
     new_node: Dict[str, Any] = {
@@ -698,7 +700,7 @@ def op_deactivate_node(
         for key in ("stage", "role"):
             if node.get(key):
                 slot[key] = node[key]
-        max_holes = int(cfg.get("max_active_holes", 3))
+        max_holes = int(cfg.get("max_active_holes", MAX_ACTIVE_HOLES))
         if sum(1 for n in c.nodes if n["status"] == "hole") >= max_holes:
             hole_warning = (
                 f"\n[CIRCUIT_BREAKER_WARNING] 占位后未决空洞已超过上限 ({max_holes})，请优先收敛现有空洞。"
@@ -775,7 +777,7 @@ def op_activate_node(
     if node["status"] != "fog":
         return f"节点 '{node_id}' 当前状态为 '{node['status']}'，并非处于迷雾区。\n\n" + op_focus(node_id, scope=scope)
 
-    max_holes = int(cfg.get("max_active_holes", 3))
+    max_holes = int(cfg.get("max_active_holes", MAX_ACTIVE_HOLES))
     holes = [n for n in c.nodes if n["status"] == "hole"]
     if len(holes) >= max_holes:
         raise ArchEngineError(

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .common import (
-    ArchEngineError, EDGE_KINDS, NODE_ROLES, TOPOLOGIES, _run_shadow_git, _shadow_git_exists,
+    ArchEngineError, EDGE_KINDS, MAX_ACTIVE_HOLES, NODE_ROLES, TOPOLOGIES, _run_shadow_git, _shadow_git_exists,
 )
 
 
@@ -706,7 +706,7 @@ def _container_warnings(container: Dict[str, Any], cfg: Dict[str, Any]) -> List[
     topo = _container_topology(container)
     warnings: List[str] = []
 
-    max_holes = int(cfg.get("max_active_holes", 3))
+    max_holes = int(cfg.get("max_active_holes", MAX_ACTIVE_HOLES))
     max_solids = int(cfg.get("max_unfolded_solid", 7))
     max_chain = int(cfg.get("max_chain_len", 6))
     max_hub = int(cfg.get("max_hub_degree", 6))

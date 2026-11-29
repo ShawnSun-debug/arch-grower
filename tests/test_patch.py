@@ -16,6 +16,8 @@ from unittest import mock
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 os.environ.setdefault("ARCH_INVARIANTS", "strict")
+# A user's exported ARCH_ROOT would redirect the CLI subprocess below.
+os.environ.pop("ARCH_ROOT", None)
 # Patch tests never assert on snapshots: skip the git subprocess per write.
 os.environ.setdefault("ARCH_SHADOW", "off")
 
