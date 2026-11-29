@@ -2345,5 +2345,59 @@ class SchemaVersionTest(EngineTestCase):
         self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 1)
 
 
+class ExportTaskBlockingTest(EngineTestCase):
+    """An unsettled requirement must not silently become a delegated task."""
+
+    def _add_open(self, item_id: str, scope: list, blocking: bool) -> None:
+        from arch_engine.records import _read_records, _save_records
+
+        rec = _read_records()
+        rec["open_items"].append(
+            {
+                "id": item_id, "question": "失败时丢数据还是丢可用性？", "kind": "decision",
+                "owner": "user", "scope": scope, "blocking": blocking,
+                "status": "open", "resolution": "", "date": "2026-01-01",
+            }
+        )
+        _save_records(rec)
+
+    def test_node_scoped_blocking_item_refuses_export(self) -> None:
+        self.collapse("entry_input")
+        self._add_open("OI-01", ["entry_input"], blocking=True)
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_export_task("entry_input")
+
+        msg = str(ctx.exception)
+        self.assertIn("OI-01", msg)
+        self.assertIn("--force", msg)
+        self.assertIn("arch open resolve", msg)
+
+    def test_force_exports_anyway(self) -> None:
+        self.collapse("entry_input")
+        self._add_open("OI-01", ["entry_input"], blocking=True)
+
+        task = json.loads(arch_cli.op_export_task("entry_input", force=True))
+
+        self.assertEqual(task["target_node"]["id"], "entry_input")
+
+    def test_non_blocking_item_does_not_refuse(self) -> None:
+        self.collapse("entry_input")
+        self._add_open("OI-01", ["entry_input"], blocking=False)
+
+        task = json.loads(arch_cli.op_export_task("entry_input"))
+
+        self.assertEqual(task["target_node"]["id"], "entry_input")
+
+    def test_global_blocker_does_not_refuse_but_reaches_the_card(self) -> None:
+        self.collapse("entry_input")
+        self._add_open("OI-09", ["global"], blocking=True)
+
+        task = json.loads(arch_cli.op_export_task("entry_input"))
+
+        self.assertIn("blocking_globals", task, "全局阻塞不拦截，但必须让 worker 看见")
+        self.assertTrue(any("OI-09" in line for line in task["blocking_globals"]))
+
+
 if __name__ == "__main__":
     unittest.main()

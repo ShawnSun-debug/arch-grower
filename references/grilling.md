@@ -59,7 +59,7 @@ frontier 是「前置条件都已确定、现在就能问」的那些问题。�
 | 尚未定的问题 | `arch open add --question ... --kind decision --owner user --blocking` |
 | 被否决的方向 | `arch reset-node --reason` 或 `arch graveyard add` |
 
-这样下次 `focus` 会自动带出这些约束和未决项，而不是留在对话里蒸发。**未决的 blocking 问题存在时，不要 `export-task` 派活。**
+这样下次 `focus` 会自动带出这些约束和未决项，而不是留在对话里蒸发。**未决的 blocking 问题存在时，`export-task` 会被引擎直接拒绝**（列出 ID 与结案命令，`--force` 可绕过）；全局作用域的阻塞项不拦，但会写进任务卡的 `blocking_globals`，让 worker 看得见。
 
 ## 什么时候算对齐了
 

@@ -344,7 +344,7 @@ def _related_records(rec: Dict[str, Any], keys: set, global_open: str = "blockin
     return out
 
 
-def op_export_task(node_id: str, scope: str = "", full: bool = False) -> str:
+def op_export_task(node_id: str, scope: str = "", full: bool = False, force: bool = False) -> str:
     graph = _load_graph()
     container, c_nodes, c_edges, _, _ = _resolve_container(graph, scope)
     nodes = {n["id"]: n for n in c_nodes}
@@ -355,6 +355,29 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False) -> str:
         raise ArchEngineError(f"节点 '{node_id}' 仍处于 '?' 待定状态，请先通过 collapse 确定节点规范后再导出编码任务。")
 
     _check_node_drift(node)
+
+    # A requirement nobody settled yet must not turn into a delegated task.
+    # Only node/stage-scoped items block here: a global blocker (hardware not
+    # available yet, say) would otherwise freeze every task in the project.
+    rec = _read_records() if _records_enabled() else None
+    blocking: List[Dict[str, Any]] = []
+    if rec is not None:
+        keys = _context_keys(graph, node_id)
+        if scope:
+            keys.add(scope)
+        blocking = [
+            o for o in rec["open_items"]
+            if o.get("status") != "resolved" and o.get("blocking")
+            and not _is_global(o) and _matches(o, keys)
+        ]
+    if blocking and not force:
+        raise ArchEngineError(
+            f"节点 '{node_id}' 还有未决的阻塞问题，先对齐需求再派活：\n  - "
+            + "\n  - ".join(f"{o['id']}：{o.get('question', '')}" for o in blocking)
+            + "\nJIT 指令：用 arch open resolve --id <ID> --resolution <结论> 结案"
+            "（结论会同时沉淀为同作用域的事实）。确认这些阻塞与本次任务无关时，"
+            "加 --force 强行导出。"
+        )
 
     in_edges = [
         e for e in c_edges
@@ -406,6 +429,13 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False) -> str:
             if o.get("status") != "resolved"
             and (_matches(o, keys) or (_is_global(o) and o.get("blocking")))
         ]
+        global_blockers = [
+            _open_line(o) for o in rec["open_items"]
+            if o.get("status") != "resolved" and o.get("blocking") and _is_global(o)
+        ]
+        if global_blockers:
+            # 不拦截（否则一个全局阻塞会冻结所有任务），但必须让 worker 看见。
+            task["blocking_globals"] = global_blockers
     else:
         task["global_ground_truth"] = (
             GROUND_TRUTH_FILE.read_text(encoding="utf-8").strip() if GROUND_TRUTH_FILE.exists() else ""

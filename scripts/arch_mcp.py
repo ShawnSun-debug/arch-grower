@@ -500,6 +500,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "node_id": {"type": "string", "description": "要导出任务的节点 ID"},
                 "scope": {"type": "string", "description": "可选：子系统超级节点 ID"},
                 "full": {"type": "boolean", "description": "可选：不限制引用内容的聚合字符数（默认 30000）"},
+                "force": {"type": "boolean", "description": "可选：存在未决阻塞问题时仍然导出"},
             },
             "required": ["node_id"],
         },
@@ -789,7 +790,10 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
     if name == "arch_ground":
         return engine.op_ground(args["source_type"], args["source"], args.get("note", ""))
     if name == "arch_export_task":
-        return engine.op_export_task(args["node_id"], scope=args.get("scope", ""), full=bool(args.get("full")))
+        return engine.op_export_task(
+            args["node_id"], scope=args.get("scope", ""),
+            full=bool(args.get("full")), force=bool(args.get("force")),
+        )
     if name == "arch_commit_node":
         return engine.op_commit_node(
             args["node_id"], args.get("file_paths") or args.get("file_path", ""), scope=args.get("scope", ""),

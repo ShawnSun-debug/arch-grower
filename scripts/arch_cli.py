@@ -309,6 +309,7 @@ def main() -> None:
     p_exp.add_argument("--node", required=True)
     p_exp.add_argument("--in", dest="scope", default="", help="子系统超级节点 ID")
     p_exp.add_argument("--full", action="store_true", help="不限制引用内容的聚合字符数（默认有上限）")
+    p_exp.add_argument("--force", action="store_true", help="存在未决阻塞项时仍然导出任务卡")
 
     p_com = sub.add_parser("commit-node")
     p_com.add_argument("--node", required=True)
@@ -444,7 +445,7 @@ def main() -> None:
         elif args.cmd == "ground":
             print(op_ground(args.type, args.source, args.note))
         elif args.cmd == "export-task":
-            print(op_export_task(args.node, scope=args.scope, full=args.full))
+            print(op_export_task(args.node, scope=args.scope, full=args.full, force=args.force))
         elif args.cmd == "commit-node":
             print(op_commit_node(args.node, args.file_path, scope=args.scope))
         elif args.cmd == "sync-manual":
