@@ -207,7 +207,11 @@ arch-grower/
 │       ├── record_ops.py    # verify、待办项、rescope、legacy、config、ground
 │       └── dashboard.py     # export-ui 看板导出
 ├── tests/
-│   └── test_arch_cli.py     # 标准库 unittest 回归测试：uv run --no-project python -m unittest discover -s tests
+│   ├── test_arch_cli.py     # 标准库 unittest 回归测试：python -m unittest discover -s tests
+│   ├── test_kernel.py       # 图内核 GraphTx 与事务
+│   ├── test_patch.py        # patch 批量操作
+│   ├── test_invariants.py   # 不变式 I1–I11
+│   └── fuzz_ops.py          # 独立 fuzz 脚本（不在 discover 里）：python3 tests/fuzz_ops.py <项目根> [seeds] [steps]
 ├── docs/
 │   ├── images/              # README 中的看板截图（亮色 / 暗色）
 │   └── examples/            # 可直接打开的看板示例 HTML

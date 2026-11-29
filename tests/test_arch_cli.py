@@ -9,6 +9,7 @@ import functools
 import io
 import json
 import os
+import re
 import subprocess
 from collections import Counter
 import sys
@@ -2531,6 +2532,59 @@ class RequiredArgsDeclarationTest(unittest.TestCase):
                 problems.append(f"{tool}: {', '.join(over)} 声明为必填但派发有默认值")
 
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+
+class FuzzScriptHygieneTest(unittest.TestCase):
+    """tests/fuzz_ops.py 是脚本，不是测试模块：导入不能跑 fuzz，缺参不能抛 IndexError。"""
+
+    def test_importing_fuzz_ops_does_not_run_it(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, "-c", "import sys; sys.path.insert(0, 'tests'); import fuzz_ops; print('ok')"],
+            capture_output=True, text=True, encoding="utf-8", timeout=120,
+        )
+
+        self.assertEqual(proc.returncode, 0, proc.stderr[:400])
+        self.assertEqual(proc.stdout.strip(), "ok", "导入不应产生任何输出")
+
+    def test_missing_arguments_print_usage_instead_of_crashing(self) -> None:
+        proc = subprocess.run(
+            [sys.executable, "tests/fuzz_ops.py"],
+            capture_output=True, text=True, encoding="utf-8", timeout=120,
+        )
+
+        self.assertIn("用法", proc.stdout + proc.stderr)
+        self.assertNotIn("IndexError", proc.stderr)
+
+
+class DocsCommandSurfaceTest(unittest.TestCase):
+    """文档提到的 arch 命令必须真实存在——命令面漂移是这类项目最容易老化的地方。"""
+
+    ALLOWED = {"grower"}
+
+    def _cli_commands(self) -> set:
+        proc = subprocess.run(
+            [sys.executable, "scripts/arch_cli.py", "--help"],
+            capture_output=True, text=True, encoding="utf-8", timeout=120,
+        )
+        match = re.search(r"positional arguments:\s*\n\s*\{([^}]+)\}", proc.stdout)
+        self.assertIsNotNone(match, proc.stdout[:400])
+        return {name.strip() for name in match.group(1).split(",")}
+
+    def test_every_documented_command_exists(self) -> None:
+        commands = self._cli_commands()
+        self.assertGreater(len(commands), 10, "命令面解析失败会让这条测试变成空转")
+
+        problems = []
+        for doc in ("SKILL.md", "README.md"):
+            path = Path(doc)
+            if not path.exists():
+                continue
+            for match in re.finditer(r"\barch ([a-z][a-z0-9-]+)", path.read_text(encoding="utf-8")):
+                name = match.group(1)
+                if name not in commands and name not in self.ALLOWED:
+                    problems.append(f"{doc}: 文档提到 `arch {name}`，但 CLI 没有这个命令")
+
+        self.assertEqual(problems, [], "\n".join(problems))
 
 
 class BootstrapSelfContainedTest(EngineTestCase):
