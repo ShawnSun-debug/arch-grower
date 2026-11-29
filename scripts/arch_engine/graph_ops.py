@@ -1,6 +1,7 @@
 """Operations that change nodes, edges, project initialization and local CLI bootstrap."""
 
 import json
+import os
 import re
 import shutil
 from datetime import datetime
@@ -836,6 +837,79 @@ def op_activate_node(
     tag = f"activate-{node_id}-s{tx.bump():02d}"
     tx.commit(tag, f"activate {node_id} (fog -> hole)")
     return f"已成功从迷雾区激活节点 '{node_id}' 并接入主干！\n\n" + op_focus(node_id, scope=scope)
+
+
+def _receipt_problems(payload: Dict[str, Any]) -> List[str]:
+    """回执里的证据核验：路径合法性、文件存在性、点名的测试函数是否存在。"""
+    problems: List[str] = []
+    if not (payload.get("node") or "").strip():
+        problems.append("缺少 node 字段")
+    files = payload.get("files") or []
+    if not isinstance(files, list):
+        problems.append("files 必须是数组")
+        files = []
+    for raw in files:
+        text = str(raw).strip()
+        if not text:
+            continue
+        if os.path.isabs(text) or ".." in Path(text).parts:
+            problems.append(f"路径必须是不含 .. 的相对路径：{text}")
+        elif not os.path.exists(text):
+            problems.append(f"文件不存在：{text}")
+    tests = payload.get("tests") or []
+    if not isinstance(tests, list):
+        problems.append("tests 必须是数组")
+        tests = []
+    for raw in tests:
+        text = str(raw).strip()
+        if not text:
+            continue
+        path_text, _, name = text.partition("::")
+        if os.path.isabs(path_text) or ".." in Path(path_text).parts:
+            problems.append(f"测试路径必须是不含 .. 的相对路径：{path_text}")
+            continue
+        if not os.path.exists(path_text):
+            problems.append(f"测试文件不存在：{path_text}")
+            continue
+        if not name:
+            continue
+        try:
+            body = Path(path_text).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            problems.append(f"测试文件读不了：{path_text}")
+            continue
+        if name not in body:
+            problems.append(f"测试函数未找到：{text}")
+    return problems
+
+
+def op_apply_receipt(payload: Dict[str, Any], force: bool = False) -> str:
+    """把子代理交回的执行回执核验后写入节点状态；任一证据不符则整体拒收。"""
+    payload = payload or {}
+    problems = _receipt_problems(payload)
+    if problems and not force:
+        lines = ["回执被拒，未写入任何状态："]
+        lines.extend(f"  - {item}" for item in problems)
+        lines.append("修正后重跑；确需跳过核验用 --force（跳过即为弱证据，建议在 notes 写清原因）。")
+        return "\n".join(lines)
+    node_id = (payload.get("node") or "").strip()
+    files = [str(item).strip() for item in (payload.get("files") or []) if str(item).strip()]
+    lines: List[str] = []
+    if problems:
+        lines.append("已用 --force 跳过核验，以下证据未通过：")
+        lines.extend(f"  - {item}" for item in problems)
+    lines.append(
+        op_set_node_state(
+            node_id,
+            impl=(payload.get("impl") or "built"),
+            verify=(payload.get("verify") or ""),
+            file_paths=files or None,
+        )
+    )
+    notes = (payload.get("notes") or "").strip()
+    if notes:
+        lines.append(f"备注：{notes}")
+    return "\n".join(lines)
 
 
 def op_set_node_state(

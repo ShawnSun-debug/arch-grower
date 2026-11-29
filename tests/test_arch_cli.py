@@ -2834,6 +2834,71 @@ class DocsCommandSurfaceTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
 
+class ReceiptTest(EngineTestCase):
+    """执行回执：证据不符整体拒收，通过后才写状态。"""
+
+    def _files(self) -> None:
+        Path("src").mkdir()
+        Path("src/ocr.py").write_text("value = 1\n", encoding="utf-8")
+        Path("tests").mkdir()
+        Path("tests/test_ocr.py").write_text("def test_cloud_fallback():\n    assert True\n", encoding="utf-8")
+
+    def _impl(self, node: str = "core_transform") -> str:
+        graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        for item in graph["nodes"]:
+            if item["id"] == node:
+                return item.get("impl") or ""
+        raise AssertionError(f"node {node} missing")
+
+    def test_bad_evidence_is_rejected_whole(self) -> None:
+        self._files()
+        before = self._impl()
+        out = arch_cli.op_apply_receipt(
+            {
+                "node": "core_transform",
+                "impl": "built",
+                "files": ["src/nope.py"],
+                "tests": ["tests/test_ocr.py::test_missing"],
+            }
+        )
+        self.assertIn("回执被拒", out)
+        self.assertIn("src/nope.py", out)
+        self.assertIn("test_missing", out)
+        self.assertEqual(self._impl(), before)
+
+    def test_good_receipt_applies_state(self) -> None:
+        self._files()
+        out = arch_cli.op_apply_receipt(
+            {
+                "node": "core_transform",
+                "impl": "built",
+                "verify": "unit",
+                "files": ["src/ocr.py"],
+                "tests": ["tests/test_ocr.py::test_cloud_fallback"],
+            }
+        )
+        self.assertIn("已更新节点", out)
+        self.assertEqual(self._impl(), "built")
+        self.assertNotIn("[D2 漂移]", arch_cli.op_doctor())
+
+    def test_path_traversal_rejected(self) -> None:
+        out = arch_cli.op_apply_receipt({"node": "core_transform", "files": ["../outside.py"]})
+        self.assertIn("相对路径", out)
+        self.assertEqual(self._impl(), "")
+
+    def test_missing_node_field_rejected(self) -> None:
+        out = arch_cli.op_apply_receipt({"files": []})
+        self.assertIn("缺少 node 字段", out)
+
+    def test_force_skips_verification(self) -> None:
+        out = arch_cli.op_apply_receipt(
+            {"node": "core_transform", "impl": "built", "files": ["src/ghost.py"], "notes": "约定先写代码"}, force=True
+        )
+        self.assertIn("已用 --force 跳过核验", out)
+        self.assertIn("src/ghost.py", out)
+        self.assertEqual(self._impl(), "built")
+
+
 class DoctorEvidenceTest(EngineTestCase):
     """doctor 的实现证据检查：D1 提示、D2/D3 漂移。"""
 

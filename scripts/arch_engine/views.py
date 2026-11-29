@@ -721,6 +721,15 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False, force: boo
             items.append(item)
         task["ref_sections"] = items
         task["ref_budget"] = {"inlined_chars": inlined, "limit": cap or "unlimited"}
+    task["receipt"] = {
+        "说明": "实现完成后把本模板填好另存为一份 JSON，运行 arch apply-receipt <该文件>；证据不符会被整体拒收",
+        "node": node_id,
+        "impl": "built",
+        "verify": "unit",
+        "files": ["<实现文件的相对路径>"],
+        "tests": ["<测试文件>::<测试函数名>"],
+        "notes": "",
+    }
     return json.dumps(task, indent=2, ensure_ascii=False)
 
 

@@ -60,6 +60,7 @@ MCP 宿主（stdio 服务端，用 `ARCH_ROOT` 钉住项目根）的注册方式
 4. **用户确认后固化**：`collapse` 写节点规范；`connect` 补连线（`--kind feedback` 表示回流）、`disconnect` 移除、`set-edge-contract` 改契约。
 5. **改结构**：发散想法 `add-node --status fog`；下线 `deactivate`（无法缝合时引擎留占位节点）；接回 `activate`；新节点可带 `--stage`、`--role entry|exit`。
 6. **贯通之后才升级**：出现折叠/子系统护栏告警、系统本质是星形或环形、或返回 `[ADVANCED_MODE_REQUIRED]` 时，先读 `references/advanced.md`，向用户说明理由，同意后 `config --mode advanced`。不要为"以后可能用到"提前升级。
+7. **落地校验**：子代理交回的执行回执用 `apply-receipt <回执.json>` 应用——它核验 `files` 里的文件存在、`tests` 点名的测试函数存在，全部通过才写 `impl`/`verify`，任一项不符**整体拒收**。不要用 `set-node-state --impl built` 手写状态跳过证据。
 
 ## 记录
 

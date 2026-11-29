@@ -451,6 +451,25 @@ TOOLS: List[Dict[str, Any]] = [
         },
     },
     {
+        "name": "arch_apply_receipt",
+        "description": (
+            "应用子代理交回的执行回执：核验 files 里每个文件存在、tests 里点名的测试函数存在，"
+            "全部通过才把节点写成 impl/verify 并绑定文件；任一项不符则整体拒收，不写入半截状态。"
+            "这是把「自称已实现」变成「证据到位的已实现」的唯一入口。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "receipt": {
+                    "type": "object",
+                    "description": "回执对象，字段与 export_task 返回的 receipt 模板一致",
+                },
+                "force": {"type": "boolean", "description": "跳过证据核验（弱证据，需在 notes 说明原因）"},
+            },
+            "required": ["receipt"],
+        },
+    },
+    {
         "name": "arch_migrate_records",
         "description": (
             "把旧格式 ground_truth.md / graveyard.md 原文按条目 / 标题切块，一字不改地存为待处理记录（幂等）。"
@@ -868,6 +887,8 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return engine.op_facts(args.get("node_id", ""), bool(args.get("all")), bool(args.get("with_superseded")))
     if name == "arch_status":
         return engine.op_status()
+    if name == "arch_apply_receipt":
+        return engine.op_apply_receipt(args.get("receipt") or {}, force=bool(args.get("force")))
     if name == "arch_doctor":
         return engine.op_doctor(fix=bool(args.get("fix")), dry_run=not bool(args.get("apply")))
     if name == "arch_migrate_records":

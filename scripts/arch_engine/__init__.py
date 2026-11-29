@@ -28,6 +28,7 @@ from .fold_ops import op_fold, op_promote, op_unfold
 from .graph_ops import (
     op_activate_node,
     op_add_node,
+    op_apply_receipt,
     op_bootstrap,
     op_collapse,
     op_commit_node,
@@ -65,6 +66,7 @@ __all__ = [
     "NODE_ROLES",
     "op_activate_node",
     "op_add_node",
+    "op_apply_receipt",
     "op_bootstrap",
     "op_collapse",
     "op_commit_node",

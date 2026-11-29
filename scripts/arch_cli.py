@@ -9,6 +9,7 @@ arguments and prints what the operations return.
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -21,6 +22,7 @@ from arch_engine import (
     ArchEngineError,
     op_activate_node,
     op_add_node,
+    op_apply_receipt,
     op_bootstrap,
     op_collapse,
     op_commit_node,
@@ -98,6 +100,7 @@ __all__ = [
     "NODE_ROLES",
     "op_activate_node",
     "op_add_node",
+    "op_apply_receipt",
     "op_bootstrap",
     "op_collapse",
     "op_commit_node",
@@ -402,6 +405,9 @@ def main() -> None:
     sub.add_parser(
         "migrate-records", help="把旧格式 ground_truth.md / graveyard.md 原文切块存入 .arch/records.json 待处理（幂等）"
     )
+    p_receipt = sub.add_parser("apply-receipt", help="按子代理交回的执行回执核验证据并写入节点状态；证据不符整体拒收")
+    p_receipt.add_argument("path", help="回执 JSON 文件路径")
+    p_receipt.add_argument("--force", action="store_true", help="跳过证据核验（弱证据，建议在 notes 写清原因）")
 
     p_grave = sub.add_parser("graveyard", help="墓志：add 记录废弃方案（不重置节点）")
     grave_sub = p_grave.add_subparsers(dest="grave_cmd", required=True)
@@ -621,6 +627,10 @@ def main() -> None:
             print(op_status())
         elif args.cmd == "doctor":
             print(op_doctor(fix=args.fix, dry_run=not args.yes))
+        elif args.cmd == "apply-receipt":
+            with open(args.path, encoding="utf-8") as handle:
+                payload = json.load(handle)
+            print(op_apply_receipt(payload, force=args.force))
         elif args.cmd == "migrate-records":
             print(op_migrate_records())
         elif args.cmd == "graveyard":
