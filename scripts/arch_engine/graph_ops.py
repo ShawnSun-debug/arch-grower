@@ -905,11 +905,22 @@ def op_apply_receipt(payload: Dict[str, Any], force: bool = False) -> str:
             lines.append("已记入 graveyard：回执跳过核验（便于日后追问）。")
         except Exception as exc:  # 记录失败不该挡住状态写入
             lines.append(f"（graveyard 记录失败：{exc}）")
+    existing_refs: List[str] = []
+    try:
+        for node in _load_graph().get("nodes") or []:
+            if node.get("id") == node_id:
+                existing_refs = [str(item) for item in (node.get("refs") or [])]
+                break
+    except ArchEngineError:
+        existing_refs = []
+    test_refs = [f"test:{str(item).strip()}" for item in (payload.get("tests") or []) if str(item).strip()]
+    merged_refs = existing_refs + [item for item in test_refs if item not in existing_refs]
     lines.append(
         op_set_node_state(
             node_id,
             impl=(payload.get("impl") or "built"),
             verify=(payload.get("verify") or ""),
+            refs=merged_refs or None,
             file_paths=files or None,
         )
     )

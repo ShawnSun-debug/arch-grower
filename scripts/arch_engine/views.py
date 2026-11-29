@@ -230,10 +230,19 @@ def op_doctor(fix: bool = False, dry_run: bool = True) -> str:
             if anchor not in body:
                 evidence.append(f"[D3 漂移] {nid} 的参考锚点不存在：{ref}")
         verify_level = (state.get("verify") or {}).get("level") or "none"
-        if verify_level in ("unit", "api") and files and not any(_looks_like_test(f) for f in files):
+        # 实现与测试分目录是最常见的布局，回执里的 tests 会以 "test:path::name" 记进 refs；
+        # 只有既没有 test: 引用、绑定文件里也看不出测试时，才提示证据不足。
+        has_test_ref = any(str(item).startswith("test:") for item in (state.get("refs") or []))
+        if (
+            verify_level in ("unit", "api")
+            and files
+            and not has_test_ref
+            and not any(_looks_like_test(f) for f in files)
+        ):
             evidence.append(
-                f"[D4 提示] {nid} 标为 verify={verify_level}，但绑定的文件里没有测试文件 → "
-                f"set-node-state --node {nid} --file-path <测试文件>"
+                f"[D4 提示] {nid} 标为 verify={verify_level}，但没有测试证据"
+                f"（既无 test: 引用，绑定文件里也没有测试文件）→ "
+                f"apply-receipt 时带上 tests，或 set-node-state --node {nid} --add-ref test:<测试文件>::<测试名>"
             )
     out.append("")
     out.append("## 实现证据")

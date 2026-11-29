@@ -2924,6 +2924,9 @@ class ReceiptTest(EngineTestCase):
         )
         self.assertIn("已更新节点", out)
         self.assertEqual(self._impl(), "built")
+        graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        node = next(item for item in graph["nodes"] if item["id"] == "core_transform")
+        self.assertIn("test:tests/test_ocr.py::test_cloud_fallback", node.get("refs") or [])
         self.assertNotIn("[D2 漂移]", arch_cli.op_doctor())
 
     def test_path_traversal_rejected(self) -> None:
@@ -2973,6 +2976,18 @@ class DoctorEvidenceTest(EngineTestCase):
         Path("src/ocr.py").write_text("value = 1\n", encoding="utf-8")
         arch_cli.op_set_node_state("core_transform", impl="built", verify="unit", file_paths=["src/ocr.py"])
         self.assertIn("[D4 提示]", arch_cli.op_doctor())
+
+    def test_test_ref_satisfies_evidence(self) -> None:
+        Path("src").mkdir()
+        Path("src/ocr.py").write_text("value = 1\n", encoding="utf-8")
+        arch_cli.op_set_node_state(
+            "core_transform",
+            impl="built",
+            verify="unit",
+            file_paths=["src/ocr.py"],
+            add_refs=["test:tests/test_ocr.py::test_x"],
+        )
+        self.assertNotIn("[D4 提示]", arch_cli.op_doctor())
 
     def test_verify_unit_with_test_file_is_clean(self) -> None:
         Path("tests").mkdir()
