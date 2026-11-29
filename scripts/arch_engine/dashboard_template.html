@@ -11,24 +11,24 @@
 -->
 <style>
   :root {
-    --bg: #f4efe4;
-    --dot: #d6ccb9;
-    --surface: #fffdf8;
-    --ink: #1f1d1a;
-    --shadow: #1f1d1a;
-    --muted: #6f685c;
-    --line: #2b2824;
-    --accent: #7c6cf0;
-    --feedback: #1d8f84;
-    --amber: #f6cf5a;
-    --amber-soft: #fff3cc;
-    --amber-stripe: #fbe19a;
-    --amber-line: #d39b1f;
-    --fog: #dcd6ee;
-    --fog-stripe: #eeebf7;
-    --fog-line: #9b90c8;
-    --coral: #ef7d6d;
-    --tag-ink: #1f1d1a;
+    --bg: #eef1f6;
+    --dot: #c8d2e0;
+    --surface: #ffffff;
+    --ink: #0d1420;
+    --shadow: #0d1420;
+    --muted: #495463;
+    --line: #0d1420;
+    --accent: #1d4ed8;
+    --feedback: #0f766e;
+    --amber: #f5b301;
+    --amber-soft: #fff1c9;
+    --amber-stripe: #fde68a;
+    --amber-line: #b45309;
+    --fog: #dbe3ee;
+    --fog-stripe: #eff4fa;
+    --fog-line: #8595ad;
+    --coral: #dc4c3f;
+    --tag-ink: #0d1420;
     --font: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
     --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
     color-scheme: light;
@@ -85,12 +85,13 @@
   }
 
   .node {
-    position: absolute; display: flex; align-items: center; gap: 10px; padding: 0 16px;
-    height: 50px; background: var(--surface); color: var(--ink);
+    position: absolute; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px;
+    height: var(--node-h, 68px); padding: 9px 15px; background: var(--surface); color: var(--ink);
     border: 2.5px solid var(--ink); border-radius: 11px; box-shadow: 4px 4px 0 var(--shadow);
     font-size: 15px; font-weight: 650; cursor: pointer; user-select: none;
     transition: transform .12s ease, box-shadow .12s ease, opacity .2s ease;
   }
+  .node-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
   .node:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--shadow); }
   .node:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
   .node.selected {
@@ -98,6 +99,10 @@
     outline: 3px solid var(--accent); outline-offset: 4px;
   }
   .node .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .node .sub {
+    font-size: 11.5px; font-weight: 500; line-height: 1.25; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .node .dot {
     flex: none; width: 13px; height: 13px; border-radius: 50%;
     border: 2px solid var(--ink); background: var(--c);
@@ -343,7 +348,7 @@
   <span class="pct" id="zoomPct">100%</span>
   <button class="btn" id="btnIn" type="button" title="放大 (+)">+</button>
   <button class="btn" id="btnFit" type="button" title="适配视图 (F)">适配</button>
-  <span class="hint">拖拽平移 · ⌘/Ctrl + 滚轮缩放 · 双击模块进入子系统</span>
+  <span class="hint">滚轮缩放 · 拖拽平移 · 双击模块进入子系统</span>
 </div>
 <aside id="panel" aria-live="polite"></aside>
 <div id="emptyState"><div class="card"><b>还没有可显示的架构图</b><br>这份模板需要由 <code>arch export-ui</code> 注入 <code>.arch/graph.json</code> 后再打开。</div></div>
@@ -489,7 +494,7 @@
   var matches = null;
 
   var FONT = cssVar('--font'), MONO = cssVar('--mono');
-  var NODE_H = 50, SEED_H = 54, GAP_X = 112, ROW_H = 124, FOG_GAP_Y = 80, PAD = 90;
+  var NODE_H = 68, SEED_H = 72, GAP_X = 112, ROW_H = 142, FOG_GAP_Y = 80, PAD = 90;
   var measureCtx = document.createElement('canvas').getContext('2d');
   function textW(t, font) { measureCtx.font = font; return measureCtx.measureText(String(t)).width; }
   function tagW(t) { return textW(String(t).toUpperCase(), '700 9.5px ' + MONO) + String(t).length * 0.76 + 16; }
@@ -1312,52 +1317,58 @@
       el.setAttribute('role', 'button');
       el.dataset.id = id;
       el.style.left = b.x + 'px'; el.style.top = b.y + 'px'; el.style.width = b.w + 'px'; el.style.height = b.h + 'px';
+      var row = h('div', 'node-row');
+      el.appendChild(row);
       var tag;
       if (special === 'seed') {
         el.classList.add('seed');
         tag = h('span', 'tag', 'IDEA · 一句话想法'); tag.style.setProperty('--t', '#fff3b8');
-        el.appendChild(tag); el.appendChild(h('span', 'dot'));
-        el.appendChild(h('span', 'label', trunc(title, 22)));
+        row.appendChild(tag); row.appendChild(h('span', 'dot'));
+        row.appendChild(h('span', 'label', trunc(title, 22)));
+        el.appendChild(h('span', 'sub', trunc(seedText, 46)));
         el.title = seedText;
       } else if (special === 'boundary') {
         el.classList.add('boundary');
-        el.appendChild(h('span', 'label', n.label));
+        row.appendChild(h('span', 'label', n.label));
+        if (n.contract) el.appendChild(h('span', 'sub', trunc(n.contract, 46)));
         el.title = (n.dir === 'in' ? '父层输入端口：' : '父层输出端口：') + n.other + (n.contract ? '\n契约：' + n.contract : '');
       } else {
         var t = tagFor(n);
         tag = h('span', 'tag', t.text); tag.style.setProperty('--t', t.bg);
-        el.appendChild(tag);
+        row.appendChild(tag);
         if (n.role === 'hub') el.classList.add('hub');
-        if (n.status === 'hole') { el.classList.add('hole'); el.appendChild(h('span', 'qicon', '?')); }
-        else if (n.status === 'fog') { el.classList.add('fog'); el.appendChild(h('span', 'qicon', '+')); }
+        if (n.status === 'hole') { el.classList.add('hole'); row.appendChild(h('span', 'qicon', '?')); }
+        else if (n.status === 'fog') { el.classList.add('fog'); row.appendChild(h('span', 'qicon', '+')); }
         else if (n.status === 'super_node') {
           el.classList.add('super');
           var sinfo = SUBSYSTEMS[n.id];
           if (sinfo && !sinfo.ready) el.classList.add('unready');
-          el.appendChild(subsystemThumb(n));
+          row.appendChild(subsystemThumb(n));
           el.addEventListener('dblclick', function (ev) { ev.stopPropagation(); enterScope(n.id); });
         } else {
-          var dot = h('span', 'dot'); dot.style.setProperty('--c', FAM[famFor(roleOf(n))].dot); el.appendChild(dot);
+          var dot = h('span', 'dot'); dot.style.setProperty('--c', FAM[famFor(roleOf(n))].dot); row.appendChild(dot);
         }
-        el.appendChild(h('span', 'label', displayLabel(n)));
+        row.appendChild(h('span', 'label', displayLabel(n)));
         if (n.status === 'solid') {
           var st0 = stateOf(n.id);
           if (st0.impl !== 'planned' || st0.verify !== 'none') {
             var pillText = IMPL_TEXT[st0.impl] + (st0.verify !== 'none' ? ' · ' + VERIFY_TEXT[st0.verify] : '');
-            el.appendChild(h('span', 'impl-pill ' + st0.impl, pillText));
+            row.appendChild(h('span', 'impl-pill ' + st0.impl, pillText));
           }
         } else if (n.status === 'super_node') {
           var lv = leavesOf(n), nb = lv.filter(function (c) { return stateOf(c.id).impl === 'built'; }).length;
-          if (nb) el.appendChild(h('span', 'impl-pill' + (nb === lv.length ? ' built' : ' building'), nb + '/' + lv.length + ' 已实现'));
+          if (nb) row.appendChild(h('span', 'impl-pill' + (nb === lv.length ? ' built' : ' building'), nb + '/' + lv.length + ' 已实现'));
           else {
             // Not implemented yet: show how far the inside has been decided instead.
             var kids = (n.children || []).filter(function (c) { return c.status !== 'fog'; });
             var settled = kids.filter(function (c) { return c.status === 'solid' || c.status === 'super_node'; }).length;
             var ready = !!(SUBSYSTEMS[n.id] && SUBSYSTEMS[n.id].ready);
-            el.appendChild(h('span', 'impl-pill' + (ready ? ' built' : ''), (ready ? '已贯通 · ' : '已确定 ') + settled + '/' + kids.length));
+            row.appendChild(h('span', 'impl-pill' + (ready ? ' built' : ''), (ready ? '已贯通 · ' : '已确定 ') + settled + '/' + kids.length));
           }
         }
-        if (id === nextFocus) el.appendChild(h('span', 'next-pill', '下一个决定'));
+        if (id === nextFocus) row.appendChild(h('span', 'next-pill', '下一个决定'));
+        // 第二行用 spec 原文做通俗说明，悬停仍是全文。
+        if (n.spec && n.status !== 'super_node') el.appendChild(h('span', 'sub', trunc(n.spec, 46)));
         el.title = displayLabel(n) + (n.spec ? '\n' + n.spec : '') + (n.status === 'super_node' ? '\n（双击进入子系统）' : '');
       }
       el.addEventListener('click', function (ev) { ev.stopPropagation(); select(id); });
@@ -1939,8 +1950,10 @@
 
   vp.addEventListener('wheel', function (e) {
     e.preventDefault();
-    if (e.ctrlKey || e.metaKey) zoomAt(Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
-    else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
+    // 滚轮直接缩放（以指针为中心）；按住 Shift 改为平移。
+    if (e.shiftKey) { view.x -= e.deltaX; view.y -= e.deltaY; apply(); return; }
+    var k = Math.exp(-e.deltaY * 0.0015);
+    zoomAt(Math.max(0.8, Math.min(1.25, k)), e.clientX, e.clientY);
   }, { passive: false });
   var drag = null;
   vp.addEventListener('pointerdown', function (e) {
