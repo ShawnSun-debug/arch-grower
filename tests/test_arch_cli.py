@@ -2834,6 +2834,42 @@ class DocsCommandSurfaceTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
 
+class DoctorEvidenceTest(EngineTestCase):
+    """doctor 的实现证据检查：D1 提示、D2/D3 漂移。"""
+
+    def test_built_without_file_binding_warns(self) -> None:
+        arch_cli.op_set_node_state("core_transform", impl="built")
+        out = arch_cli.op_doctor()
+        self.assertIn("[D1 提示]", out)
+        self.assertIn("core_transform", out)
+
+    def test_missing_impl_file_reports_drift(self) -> None:
+        arch_cli.op_set_node_state("core_transform", impl="built", file_paths=["src/ghost.py"])
+        out = arch_cli.op_doctor()
+        self.assertIn("[D2 漂移]", out)
+        self.assertIn("src/ghost.py", out)
+
+    def test_existing_impl_file_is_clean(self) -> None:
+        Path("src").mkdir()
+        Path("src/ocr.py").write_text("value = 1\n", encoding="utf-8")
+        arch_cli.op_set_node_state("core_transform", impl="built", file_paths=["src/ocr.py"])
+        out = arch_cli.op_doctor()
+        self.assertNotIn("[D2 漂移]", out)
+        self.assertIn("OK：已绑定的实现文件与文档引用都真实存在。", out)
+
+    def test_missing_ref_doc_and_anchor(self) -> None:
+        Path("docs").mkdir()
+        Path("docs/guide.md").write_text("# 采集\n正文\n", encoding="utf-8")
+        arch_cli.op_set_node_state(
+            "core_transform",
+            add_refs=["docs/none.md#x", "docs/guide.md#采集", "docs/guide.md#不存在的锚点"],
+        )
+        out = arch_cli.op_doctor()
+        self.assertIn("docs/none.md", out)
+        self.assertIn("docs/guide.md#不存在的锚点", out)
+        self.assertNotIn("[D3 漂移] core_transform 的参考锚点不存在：docs/guide.md#采集", out)
+
+
 class DoctorFixTest(EngineTestCase):
     """doctor --fix：只修无争议项，默认 dry-run，落盘后复检为空。"""
 

@@ -35,7 +35,7 @@ python .arch/scripts/arch_cli.py <命令>                                     # 
 
 已有 `.arch/` 但未内嵌的老项目，先跑一次 `bootstrap`。下文 `arch <命令>` 均指第二条；参数用 `arch <命令> --help` 查，不要凭记忆写。
 
-行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘）。
+行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议，并核对**实现证据**（节点标 `built` 但绑定的 `--file-path` 文件或 `--add-ref` 文档锚点不存在时报 D2/D3 漂移）；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘，不碰实现证据——文件没了要先判断是搬走还是废弃）。
 
 MCP 宿主（stdio 服务端，用 `ARCH_ROOT` 钉住项目根）的注册方式与 `tools/list` 的模式过滤见 `README.md`。
 

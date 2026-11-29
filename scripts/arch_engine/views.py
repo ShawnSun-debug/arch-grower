@@ -1,6 +1,7 @@
 """Read-only views: the focus slice, export-task cards, facts and status."""
 
 import json
+import os
 import shutil
 from collections import Counter
 from copy import deepcopy
@@ -189,6 +190,40 @@ def op_doctor(fix: bool = False, dry_run: bool = True) -> str:
                         orphans.append(f"{item.get('id')} → {scope}")
 
     out.append("")
+    evidence: List[str] = []
+    for node in _iter_all_nodes(graph.get("nodes") or []):
+        if node.get("status") == "super_node":
+            continue
+        state = _node_state(node)
+        nid = node.get("id") or "?"
+        files = state.get("files") or []
+        if state.get("impl") == "built" and not files:
+            evidence.append(
+                f"[D1 提示] {nid} 标为 built 但没绑定实现文件 → set-node-state --node {nid} --file-path <路径>"
+            )
+        for path_text in files:
+            if not os.path.exists(path_text):
+                evidence.append(f"[D2 漂移] {nid} 绑定的实现文件不存在：{path_text}")
+        for ref in state.get("refs") or []:
+            doc, _, anchor = ref.partition("#")
+            if not doc or not os.path.exists(doc):
+                evidence.append(f"[D3 漂移] {nid} 的参考文档不存在：{doc or ref}")
+                continue
+            if not anchor:
+                continue
+            try:
+                with open(doc, encoding="utf-8") as handle:
+                    body = handle.read()
+            except OSError:
+                continue
+            if anchor not in body:
+                evidence.append(f"[D3 漂移] {nid} 的参考锚点不存在：{ref}")
+    out.append("")
+    out.append("## 实现证据")
+    if evidence:
+        out.extend(f"- {item}" for item in evidence)
+    else:
+        out.append("OK：已绑定的实现文件与文档引用都真实存在。")
     out.append("## 记录作用域")
     if orphans:
         out.append(f"{len(orphans)} 条作用域指向已不存在的节点/阶段：")
