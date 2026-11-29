@@ -207,22 +207,22 @@
 
 **第二批（已完成）**：R4 `doctor` → R3 warn 转 strict（按要求的顺序）；C1/C2/C4/C5 上下文预算；T2 CI matrix；T3 `--version`。此外顺带完成 R5、R6、C3，G4 与 T4 做到一半（见各条备注）。
 
-**第三批（未开工）**：G6 空洞熔断默认值（新项目首条 `add-node` 必被拒）、R7 快照与写图的一致性窗口、M3/M5/M6/M9 的 MCP 健壮性、T8 文档与命令面的一致性校验，以及 §13 的新方向。
+**第三批（已完成）**：G6 空洞熔断默认值（`MAX_ACTIVE_HOLES=3`，新项目首条 `add-node` 被拒并给 JIT 指令，`ARCH_INVARIANTS=off` 可关）、R7 快照与写图的一致性窗口、M3/M5/M6/M9 的 MCP 健壮性、T8 文档与命令面的一致性校验（`DocsCommandSurfaceTest` 扫描 `SKILL.md` / `README.md` / `references/*.md`）。此外完成 T5–T8（`pyproject.toml`、`ENGINE_VERSION`/`SCHEMA_VERSION`、`sync_skill.py`）与 §13 的 S1 / S2 / S3。全部配了回归测试。
 
 ---
 
 ## 12. 未验证与存疑
 
-- 全量 **204 例测试**现在本机 **33–55s 全绿**（T1 之前 `test_arch_cli` 单文件超 25 分钟，故本条的原始结论已过期）。CI 工作流已写好但**未在 GitHub 上真正跑过**，Windows 作业能否通过没有实测证据。
+- 全量 **245 例测试**本机 **约 1 分钟全绿**（T1 之前 `test_arch_cli` 单文件超 25 分钟，故本条的原始结论已过期）。`ruff check` / `ruff format --check` 全绿（E501 已收进 select，全仓 format 统一过一次）。CI 工作流含 `lint` 与三平台矩阵，但 **GitHub 侧的实际执行结果仍未验证**，Windows 作业能否通过没有实测证据。
 - **状态文件没有 schema 版本**，所以「老项目升级后是否兼容」这件事目前无法验证——只有等真发生结构变更才会暴露（见 §13 S1）。
 - R1 已复现，但**未验证**其他命令（`sync-manual`、`reset-node`）是否同样会改源码。
 - P6 的延迟目标是在本机（Windows + Defender 实时扫描）测的，Linux 上 git 调用约 5–10ms，收益比例会小很多。
 - 看板的 2090 行 / 83% JS 是 `wc -l` 口径，未做圈复杂度分析。
-- `T5 pyproject` 会改动目录布局，需要同时兼容「git clone 当技能用」和「pip 安装」两条路径，风险中等，建议放在 CI 与文档稳定之后。
+- ~~`T5 pyproject` 会改动目录布局~~ **已完成**：`pyproject.toml` 落地，`arch_engine` 成为可导入包、模板移进包内，`python -m arch_cli` / 内嵌 `.arch/scripts` 两条路径都有测试守着。
 
 ---
 
-## 13. 复盘新增（2026-11-29，融合 grilling 后重新审视，均未开工）
+## 13. 复盘新增（2026-11-29，融合 grilling 后重新审视，S1–S3 已完成）
 
 | # | 问题 | 证据 | 建议 | 工作量 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -230,4 +230,4 @@
 | **S2** | **blocking 的未决 decision 不阻止派活**。`references/grilling.md` 要求「未决 blocking 项存在时不要 export-task」，但引擎不检查，靠 agent 自觉 | `views.py:op_export_task`、`references/grilling.md` | **已完成**：`op_export_task` 拒绝导出并列出这些 ID 与结案命令，`--force` 可绕过。**只拦节点/阶段作用域的项**——全局阻塞若也拦，会让一个「硬件没到位」冻结全项目，那正是 G6 那类墙；改为写进卡片的 `blocking_globals` 字段让 worker 看见 | 已完成 |
 | **S3** | **md 双写是结构债**（设计稿见 `docs/plans/records-dual-write.md`） | `records.py:_save_records`、`migration.py`、`record_ops.py:op_legacy` | **已完成**：`records.json` 增加 `rendered` 摘要字段，两阶段写入（json旧摘要 → md → json新摘要）；加载时三分类对账（过期重渲染/超前补摘要/手改保持拒绝），老项目无摘要保持原行为；对账 best-effort，畸形记录跳过修复。崩溃点矩阵 5 个中断点逐个验证 + 手改仍拒 + 老项目行为不变，244 例全绿 | 已完成 |
 
-**与既有条目的关系**：`focus` 不解释「为什么选这个洞」属于 §10 第一条「AI 智能度」的范畴（在 `focus` 输出里附一句选择理由即可），不另开条目；看板的单文件可维护性问题见 §9 P7。
+**与既有条目的关系**：§10 第一条「AI 智能度」与第三条「`doctor --fix`」**仍是唯一的未开工项**——`focus` 输出目前不含选择建议，`doctor` 只读、只列修复命令；看板的单文件可维护性问题见 §9 P7。
