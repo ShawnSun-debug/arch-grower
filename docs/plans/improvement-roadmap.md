@@ -99,7 +99,7 @@
 | **M6** | **配置文件损坏 → 整个 MCP 进程死**。**实测** `config.json=[]` 时第一帧 `tools/list` 无响应、进程 `rc=1`。根因比"没包 try"更窄：`_project_mode` 只捕 `ValueError`（解析失败），而 `[]` 是**合法 JSON**，`raw.get` 抛 `AttributeError` 后直接冲出 `serve_stdio` 的 `for` | `arch_mcp.py:883`、`:888`、`common.py:204-213` | **已完成**：`_read_config_raw` 永不抛且保证返回 dict（供 `tools/list` 用）；`_load_config` 改抛可操作错误（点明是顶层类型问题 + 删除即可回落默认）；`_load_config_if_any` 不再吞掉损坏（写入按项目配置校验，不再静默按默认值）；`tools/list`/`mode_before`/非对象帧各自兜底。`arch doctor` 新增「配置：损坏」体检。实测损坏后连发两帧仍全部应答 | 已完成 |
 | **M7** | **warn 告警在 MCP 下不可见**（只进 stderr，不进 tool result）→ 「先观察一个版本」实际观察不到 | `invariants.py:226`、`arch_mcp.py:842-848` | `focus`/`status` 回传违规摘要与计数 | 0.5d |
 | **M8** | **输出无截断/分页**：单个 text blob，`tools/list` 无 cursor | `arch_mcp.py:842-848` | 加 `limit`/`offset` | 1d |
-| **M9** | **无帧长上限**：超长行走整行读入；stdin 非法 UTF-8 → `UnicodeDecodeError`；stdout `BrokenPipe` 未捕获 | `arch_mcp.py:807-809`、`:791-804` | 限长 + 捕获 IO 错误 | 0.5d |
+| **M9** | **无帧长上限**：超长行走整行读入；stdin 非法 UTF-8 → `UnicodeDecodeError`；stdout `BrokenPipe` 未捕获 | `arch_mcp.py:_serve_frames`、`:serve_stdio` | **已完成**：① `MAX_FRAME_CHARS = 4M`，超长帧回 `-32600` 并丢弃到行尾重同步（**实测** 5MB 帧从"照单全收"变为明确拒绝）；② 断连静默退出——**实测** 客户端关管道原来是 `rc=120` + 13 行 traceback，现在 `rc=0`、stderr 为空。注意 Windows 抛的是 `OSError(EINVAL)` 而非 `BrokenPipeError`，两者都要接。③ **非法 UTF-8 早已不成立**：`_configure_stdio` 的 `errors="replace"` 让它变成 `-32700`，实测 `rc=0`。为此还发现 `_project_mode` 之外没有别的地方会因输入崩掉 | 已完成 |
 
 ---
 

@@ -1942,6 +1942,33 @@ class McpProtocolTest(unittest.TestCase):
 
         self.assertIn("MCP", text)
 
+    def test_overlong_frame_is_rejected_and_the_stream_resyncs(self) -> None:
+        original = arch_mcp.MAX_FRAME_CHARS
+        arch_mcp.MAX_FRAME_CHARS = 64
+        try:
+            responses = self._serve(
+                '{"jsonrpc":"2.0","id":1,"method":"ping","pad":"' + "x" * 200 + '"}\n'
+                '{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+            )
+        finally:
+            arch_mcp.MAX_FRAME_CHARS = original
+
+        self.assertEqual(responses[0]["error"]["code"], -32600)
+        self.assertIn("Frame too large", responses[0]["error"]["message"])
+        self.assertEqual(responses[1]["result"], {}, "超长帧之后必须能继续服务")
+
+    def test_client_disconnect_exits_without_a_traceback(self) -> None:
+        class DeadPipe:
+            def write(self, _text: str) -> int:
+                raise OSError(22, "Invalid argument")
+
+            def flush(self) -> None:
+                raise OSError(22, "Invalid argument")
+
+        with mock.patch.object(sys, "stdin", io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')), \
+                mock.patch.object(sys, "stdout", DeadPipe()):
+            arch_mcp.serve_stdio()  # 断连不该抛异常
+
     def test_missing_required_argument_names_tool_and_field(self) -> None:
         [resp] = self._serve(
             '{"jsonrpc":"2.0","id":3,"method":"tools/call",'

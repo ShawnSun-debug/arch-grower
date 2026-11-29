@@ -8,7 +8,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 # Ensure the sibling arch_engine package is importable regardless of working directory
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -898,9 +898,54 @@ def _configure_stdio() -> None:
             pass
 
 
+# A legitimate JSON-RPC frame is a few KB; anything past this is a bug or a
+# client streaming without newlines. `for line in sys.stdin` builds the whole
+# line before any check runs, so one huge frame takes the server's memory.
+MAX_FRAME_CHARS = 4 * 1024 * 1024
+
+
+def _frames(stream: Any, limit: int) -> Iterator[Optional[str]]:
+    """Yield frames with bounded per-frame memory; None marks an overlong one."""
+    while True:
+        chunk = stream.readline(limit + 1)
+        if not chunk:
+            return
+        if len(chunk) > limit and not chunk.endswith("\n"):
+            while True:  # 丢弃到行尾，否则残片会被当成另一条帧
+                rest = stream.readline(limit + 1)
+                if not rest or rest.endswith("\n"):
+                    break
+            yield None
+            continue
+        yield chunk
+
+
+def _silence_stdout() -> None:
+    """Point fd 1 at the null device so interpreter shutdown does not re-raise."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def serve_stdio() -> None:
     _configure_stdio()
-    for line in sys.stdin:
+    try:
+        _serve_frames()
+    except (BrokenPipeError, OSError):
+        # Windows raises OSError(EINVAL) instead of BrokenPipeError once the
+        # client stops reading. That is a disconnect, not a crash: printing a
+        # traceback and exiting 120 made it look like one.
+        _silence_stdout()
+
+
+def _serve_frames() -> None:
+    for line in _frames(sys.stdin, MAX_FRAME_CHARS):
+        if line is None:
+            _send_error(None, -32600, f"Frame too large: 单帧超过 {MAX_FRAME_CHARS} 字符，已丢弃")
+            continue
         line = line.strip()
         if not line:
             continue
