@@ -371,7 +371,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "node_id": {"type": "string", "description": "list：与该节点相关的"},
                 "include_resolved": {"type": "boolean", "description": "list：包括已解决的"},
             },
-            "required": ["action"],
+            "required": [],
         },
     },
     {
@@ -447,7 +447,7 @@ TOOLS: List[Dict[str, Any]] = [
                 "note": {"type": "string", "description": "resolve：处理去向，如“拆为 GT-12、OI-03”"},
                 "include_resolved": {"type": "boolean", "description": "list：包括已处理的"},
             },
-            "required": ["action"],
+            "required": [],
         },
     },
     {
@@ -863,14 +863,16 @@ _MCP_SYNTAX_NOTE = (
 
 
 def _mcp_error_text(exc: BaseException) -> str:
-    """Add a CLI→MCP translation note when the error tells the caller to run a command.
+    """Add a CLI→MCP translation note when the error quotes a command-line flag.
 
     Engine messages are written once for both surfaces, so they name the CLI.
     Hand-rewriting the ~30 of them invites drift; translating at the boundary
-    keeps the two surfaces honest as messages change.
+    keeps the two surfaces honest as messages change. The trigger is a `--flag`
+    rather than the word `arch`, because messages like "commit-node 至少需要
+    一个 --file-path" quote a flag without naming the command.
     """
     text = str(exc)
-    if "arch " in text and "--" in text and "MCP" not in text:
+    if "--" in text and "MCP" not in text:
         return text + _MCP_SYNTAX_NOTE
     return text
 

@@ -4,6 +4,7 @@ Run from the repository root:
     python3 -m unittest discover -s tests
 """
 
+import ast
 import functools
 import io
 import json
@@ -1933,6 +1934,14 @@ class McpProtocolTest(unittest.TestCase):
 
         self.assertEqual(text, "节点 'x' 不存在。")
 
+    def test_flag_without_the_word_arch_still_gets_the_note(self) -> None:
+        # 引擎里有「commit-node 至少需要一个 --file-path」这种不含命令名的提示
+        text = arch_mcp._mcp_error_text(
+            arch_cli.ArchEngineError("commit-node 至少需要一个 --file-path。")
+        )
+
+        self.assertIn("MCP", text)
+
     def test_missing_required_argument_names_tool_and_field(self) -> None:
         [resp] = self._serve(
             '{"jsonrpc":"2.0","id":3,"method":"tools/call",'
@@ -2422,6 +2431,79 @@ class ExportTaskBlockingTest(EngineTestCase):
 
         self.assertIn("blocking_globals", task, "全局阻塞不拦截，但必须让 worker 看见")
         self.assertTrue(any("OI-09" in line for line in task["blocking_globals"]))
+
+
+def _tool_branches(tree: "ast.Module"):
+    """Yield (tool_name, body) for each `if name == "<tool>":` branch in the dispatcher."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        cond = node.test
+        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1
+                and isinstance(cond.ops[0], ast.Eq)):
+            continue
+        left, right = cond.left, cond.comparators[0]
+        if (isinstance(left, ast.Name) and left.id == "name"
+                and isinstance(right, ast.Constant) and isinstance(right.value, str)):
+            yield right.value, node.body  # 只看本分支；elif 是独立的 If 节点
+
+
+def _tool_arg_usage(tree: "ast.Module") -> dict:
+    """Per tool branch, the argument keys read as `args["key"]`."""
+    usage: dict = {}
+    for tool, body in _tool_branches(tree):
+        keys = usage.setdefault(tool, set())
+        for stmt in body:
+            for sub in ast.walk(stmt):
+                if (isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "args" and isinstance(sub.slice, ast.Constant)
+                        and isinstance(sub.slice.value, str)):
+                    keys.add(sub.slice.value)
+    return usage
+
+
+def _tool_defaulted_args(tree: "ast.Module") -> dict:
+    """Per tool branch, the argument keys read as `args.get("key", <default>)`."""
+    out: dict = {}
+    for tool, body in _tool_branches(tree):
+        keys = out.setdefault(tool, set())
+        for stmt in body:
+            for sub in ast.walk(stmt):
+                if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
+                        and sub.func.attr == "get" and isinstance(sub.func.value, ast.Name)
+                        and sub.func.value.id == "args" and len(sub.args) > 1
+                        and isinstance(sub.args[0], ast.Constant)
+                        and isinstance(sub.args[0].value, str)):
+                    keys.add(sub.args[0].value)
+    return out
+
+
+class RequiredArgsDeclarationTest(unittest.TestCase):
+    """`inputSchema.required` must agree with what the dispatcher actually does.
+
+    两个方向都会伤到调用方：声明少了，预校验放行后派发抛 KeyError，报错退化成
+    `Internal Error`；声明多了，客户端被迫传一个引擎本来就有默认值的字段。
+    """
+
+    def test_declarations_match_the_dispatcher(self) -> None:
+        tree = ast.parse(Path("scripts/arch_mcp.py").read_text(encoding="utf-8"))
+        usage = _tool_arg_usage(tree)
+        defaulted = _tool_defaulted_args(tree)
+
+        problems = []
+        for tool in sorted(usage):
+            spec = arch_mcp._tool_spec(tool)
+            if spec is None:
+                continue
+            declared = set((spec.get("inputSchema") or {}).get("required") or [])
+            missing = sorted(usage[tool] - declared)
+            over = sorted(declared & defaulted.get(tool, set()) - usage[tool])
+            if missing:
+                problems.append(f"{tool}: {', '.join(missing)} 被读取但未声明为必填")
+            if over:
+                problems.append(f"{tool}: {', '.join(over)} 声明为必填但派发有默认值")
+
+        self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
 class CorruptConfigTest(EngineTestCase):
