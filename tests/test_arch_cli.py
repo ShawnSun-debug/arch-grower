@@ -2399,5 +2399,82 @@ class ExportTaskBlockingTest(EngineTestCase):
         self.assertTrue(any("OI-09" in line for line in task["blocking_globals"]))
 
 
+class CorruptConfigTest(EngineTestCase):
+    """A broken config.json must degrade to one bad answer, never a dead server."""
+
+    def _corrupt(self, text: str) -> None:
+        Path(".arch/config.json").write_text(text, encoding="utf-8")
+
+    def _serve(self, lines: str) -> list:
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO(lines)), \
+                mock.patch.object(sys, "stdout", out):
+            arch_mcp.serve_stdio()  # 不抛异常、不进死循环，本身就是断言
+        return [json.loads(raw) for raw in out.getvalue().splitlines() if raw.strip()]
+
+    def test_tools_list_survives_a_config_that_is_not_an_object(self) -> None:
+        self.collapse("entry_input")
+        self._corrupt("[]")  # 合法 JSON，但顶层不是对象
+
+        responses = self._serve(
+            '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
+            '{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+        )
+
+        self.assertEqual(len(responses), 2, "第一帧出事后第二帧必须仍有人应答")
+        self.assertIn("tools", responses[0]["result"])
+        self.assertEqual(responses[1]["result"], {})
+
+    def test_tool_call_reports_the_corrupt_config(self) -> None:
+        self.collapse("entry_input")
+        self._corrupt("{oops")
+
+        [resp] = self._serve(
+            '{"jsonrpc":"2.0","id":1,"method":"tools/call",'
+            '"params":{"name":"arch_focus","arguments":{}}}\n'
+        )
+
+        self.assertTrue(resp["result"]["isError"])
+        self.assertIn("config.json", resp["result"]["content"][0]["text"])
+
+    def test_non_object_frame_is_rejected_without_killing_the_loop(self) -> None:
+        responses = self._serve('[1,2]\n{"jsonrpc":"2.0","id":2,"method":"ping"}\n')
+
+        self.assertEqual(responses[0]["error"]["code"], -32600)
+        self.assertEqual(responses[1]["result"], {})
+
+    def test_engine_error_names_the_file_and_the_way_out(self) -> None:
+        self._corrupt("[]")
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli._load_config()
+
+        msg = str(ctx.exception)
+        self.assertIn("顶层必须是 JSON 对象", msg)
+        self.assertIn("删除 .arch/config.json", msg)
+
+    def test_a_bom_is_not_corruption(self) -> None:
+        """Windows 记事本与 PowerShell 5.1 的 UTF8 都会加 BOM；那不该算坏文件。"""
+        self.collapse("entry_input")
+        for name in (".arch/config.json", ".arch/graph.json"):
+            path = Path(name)
+            path.write_text(path.read_text(encoding="utf-8"), encoding="utf-8-sig")
+
+        out = arch_cli.op_doctor()
+        self.assertNotIn("配置：损坏", out)
+
+        self.collapse("core_transform")  # 带 BOM 的图仍能读并写回
+        self.assertEqual(arch_cli._load_graph()["nodes"][1]["status"], "solid")
+
+    def test_doctor_reports_it_instead_of_crashing(self) -> None:
+        self.collapse("entry_input")
+        self._corrupt("[]")
+
+        out = arch_cli.op_doctor()
+
+        self.assertIn("配置：损坏", out)
+        self.assertIn("删除 .arch/config.json", out)
+
+
 if __name__ == "__main__":
     unittest.main()

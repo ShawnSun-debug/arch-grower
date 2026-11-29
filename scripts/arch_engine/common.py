@@ -183,15 +183,45 @@ def _state_needs_advanced() -> bool:
     return False
 
 
+def _read_config_raw() -> Optional[Dict[str, Any]]:
+    """Parsed config.json, or None when it is missing or unusable.
+
+    Never raises, and never returns a non-dict: this feeds `_project_mode`,
+    which answers `tools/list`. A crash there ends the whole MCP server instead
+    of failing one call. Callers that need the strict behaviour use `_load_config`.
+    """
+    if not CONFIG_FILE.exists():
+        return None
+    try:
+        raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError):
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def _corrupt_config_error() -> ArchEngineError:
+    """Actionable error for an unusable config.json."""
+    detail = "无法解析为 JSON"
+    try:
+        parsed = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        pass
+    else:
+        detail = f"顶层必须是 JSON 对象，实际是 {type(parsed).__name__}"
+    return ArchEngineError(
+        f".arch/config.json 已损坏：{detail}。\n"
+        "JIT 指令：该文件只保存 preset 与各项上限，删除 .arch/config.json 即可回落到默认配置"
+        "（standard preset），随后用 arch config --preset <名字> 重新设定。"
+        "不要手工修补损坏的 JSON。"
+    )
+
+
 def _uses_advanced_features() -> bool:
     """True when the on-disk project (state or config) relies on advanced-only features."""
     if _state_needs_advanced():
         return True
-    if CONFIG_FILE.exists():
-        try:
-            raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        except ValueError:
-            raw = {}
+    raw = _read_config_raw()
+    if raw is not None:
         return _mode_for(raw.get("preset", "standard"), raw.get("default_topology", "pipeline")) == "advanced"
     return False
 
@@ -203,13 +233,9 @@ def _mode_for(preset: str, topology: str) -> str:
 
 def _project_mode() -> str:
     """`mode` from config.json; projects from before modes are detected from their state."""
-    if CONFIG_FILE.exists():
-        try:
-            raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        except ValueError:
-            raw = {}
-        if raw.get("mode") in MODES:
-            return raw["mode"]
+    raw = _read_config_raw()
+    if raw is not None and raw.get("mode") in MODES:
+        return raw["mode"]
     return "advanced" if _uses_advanced_features() else "basic"
 
 
@@ -251,7 +277,9 @@ def _load_config() -> Dict[str, Any]:
                 base["global_fact_char_limit"] = legacy_limit
         base["mode"] = "advanced" if _uses_advanced_features() else "basic"
         return base
-    raw = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    raw = _read_config_raw()
+    if raw is None:
+        raise _corrupt_config_error()
     preset_name = raw.get("preset", "standard")
     base = _default_config(preset_name if preset_name in PRESETS else "standard")
     base.update(raw)
@@ -404,7 +432,7 @@ def _load_graph() -> Dict[str, Any]:
         raise ArchEngineError(
             "未找到 .arch/graph.json。请先调用 arch_init 初始化项目骨架。"
         )
-    data = json.loads(GRAPH_FILE.read_text(encoding="utf-8"))
+    data = json.loads(GRAPH_FILE.read_text(encoding="utf-8-sig"))
     _check_schema(data, ".arch/graph.json")
     return data
 
@@ -439,10 +467,14 @@ def _write_graph(data: Dict[str, Any]) -> None:
 
 
 def _load_config_if_any() -> Optional[Dict[str, Any]]:
-    try:
-        return _load_config() if CONFIG_FILE.exists() else None
-    except Exception:
+    """Config for optional use: None when absent, but a corrupt file still raises.
+
+    Swallowing the error here used to mean a corrupt config made every write
+    validate against default limits instead of the project's own.
+    """
+    if not CONFIG_FILE.exists():
         return None
+    return _load_config()
 
 
 def _save_graph(data: Dict[str, Any]) -> None:

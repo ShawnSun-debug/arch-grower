@@ -861,6 +861,12 @@ def serve_stdio() -> None:
             _send_error(None, -32700, f"Parse error: {exc.msg}")
             continue
 
+        if not isinstance(req, dict):
+            # `[1,2]` parses fine but has no `method`; without this it raised
+            # AttributeError and took the whole server down with it.
+            _send_error(None, -32600, "Invalid Request: frame must be a JSON object")
+            continue
+
         msg_id = req.get("id")
         method = req.get("method")
         params = req.get("params") or {}
@@ -881,11 +887,19 @@ def serve_stdio() -> None:
         elif method == "ping":
             _send_response(msg_id, {})
         elif method == "tools/list":
-            _send_response(msg_id, {"tools": _tools_for_mode(_project_mode())})
+            try:
+                _send_response(msg_id, {"tools": _tools_for_mode(_project_mode())})
+            except Exception as exc:
+                # tools/list must always answer: a client that gets no reply
+                # here shows no tools at all and never retries.
+                _send_error(msg_id, -32603, f"Internal error: {exc}")
         elif method == "tools/call":
             tool_name = params.get("name", "")
             tool_args = params.get("arguments") or {}
-            mode_before = _project_mode()
+            try:
+                mode_before = _project_mode()
+            except engine.ArchEngineError:
+                mode_before = None  # 无法判定模式时，跳过 list_changed 通知
             try:
                 output_text = _dispatch_tool(tool_name, tool_args)
                 _send_response(
@@ -895,7 +909,7 @@ def serve_stdio() -> None:
                         "isError": False,
                     },
                 )
-                if _project_mode() != mode_before:
+                if mode_before is not None and _project_mode() != mode_before:
                     _send_notification("notifications/tools/list_changed")
             except engine.ArchEngineError as exc:
                 _send_response(

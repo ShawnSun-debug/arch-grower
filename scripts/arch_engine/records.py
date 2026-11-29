@@ -85,7 +85,7 @@ def _new_records() -> Dict[str, Any]:
 
 
 def _read_records() -> Dict[str, Any]:
-    data = json.loads(RECORDS_FILE.read_text(encoding="utf-8"))
+    data = json.loads(RECORDS_FILE.read_text(encoding="utf-8-sig"))
     _check_schema(data, ".arch/records.json")
     base = _new_records()
     data.setdefault("version", base["version"])

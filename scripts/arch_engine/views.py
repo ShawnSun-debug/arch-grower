@@ -46,7 +46,11 @@ def op_doctor() -> str:
     from .invariants import invariants_mode, validate_graph  # lazy: keeps the import graph flat
 
     graph = _load_graph()
-    cfg = _load_config_if_any()
+    try:
+        cfg = _load_config_if_any()
+        cfg_error = ""
+    except ArchEngineError as exc:  # doctor 的职责就是报告损坏，而不是跟着倒下
+        cfg, cfg_error = None, str(exc)
     violations = validate_graph(graph, cfg)
     errors = [v for v in violations if v.severity == "error"]
     softs = [v for v in violations if v.severity != "error"]
@@ -98,6 +102,12 @@ def op_doctor() -> str:
     out.append("## 运行环境")
     out.append(f"- git：{'可用' if shutil.which('git') else '缺失（快照与 fork 不可用）'}")
     out.append(f"- 影子快照：{'开启' if _shadow_enabled() else '关闭（ARCH_SHADOW=off）'}")
+    if cfg_error:
+        out.append(f"- 配置：损坏 —— {cfg_error.splitlines()[0]}")
+        out.append(
+            "  → 删除 .arch/config.json 会回落到默认配置（standard preset），"
+            "再用 arch config --preset <名字> 重设。"
+        )
     version_file = ARCH_DIR / "scripts" / "VERSION"
     if version_file.exists():
         embedded = version_file.read_text(encoding="utf-8").strip()

@@ -96,7 +96,7 @@
 | **M3** | **缺参报错不可用**。**实测** 缺 `label` 时返回 `Internal Error: 'label'`（KeyError 的 repr），没有工具名、没有必填项 | `arch_mcp.py:859-866`、`:606-618` | 按 `inputSchema` 预校验，给出可操作错误 | 1d |
 | **M4** | **`inputSchema` 必填项不全**：`arch_open` 只 required `action`（add 还需 question/kind/owner）；`commit_node` 只 required `node_id`（实际需要 file_path） | `arch_mcp.py:353-370`、`:494-508` | 条件 required / `oneOf` | 0.5d |
 | **M5** | **错误文本泄漏 CLI 语法**：MCP 调用者被告知用 `--file-path`、`arch config --mode advanced`，这些在 MCP 里跑不通 | `graph_ops.py:446`、`:402`、`arch_mcp.py:851-858` | 错误里给 MCP 工具名 + 参数 | 0.5d |
-| **M6** | **配置文件损坏 → 整个 MCP 进程死**。**实测** `config.json=[]` 时 `tools/list` 无响应，进程 `rc=1` `AttributeError` | `arch_mcp.py:835`、`:839`、`common.py:179-183` | 这两处包 try，回 `-32603` | 0.5d |
+| **M6** | **配置文件损坏 → 整个 MCP 进程死**。**实测** `config.json=[]` 时第一帧 `tools/list` 无响应、进程 `rc=1`。根因比"没包 try"更窄：`_project_mode` 只捕 `ValueError`（解析失败），而 `[]` 是**合法 JSON**，`raw.get` 抛 `AttributeError` 后直接冲出 `serve_stdio` 的 `for` | `arch_mcp.py:883`、`:888`、`common.py:204-213` | **已完成**：`_read_config_raw` 永不抛且保证返回 dict（供 `tools/list` 用）；`_load_config` 改抛可操作错误（点明是顶层类型问题 + 删除即可回落默认）；`_load_config_if_any` 不再吞掉损坏（写入按项目配置校验，不再静默按默认值）；`tools/list`/`mode_before`/非对象帧各自兜底。`arch doctor` 新增「配置：损坏」体检。实测损坏后连发两帧仍全部应答 | 已完成 |
 | **M7** | **warn 告警在 MCP 下不可见**（只进 stderr，不进 tool result）→ 「先观察一个版本」实际观察不到 | `invariants.py:226`、`arch_mcp.py:842-848` | `focus`/`status` 回传违规摘要与计数 | 0.5d |
 | **M8** | **输出无截断/分页**：单个 text blob，`tools/list` 无 cursor | `arch_mcp.py:842-848` | 加 `limit`/`offset` | 1d |
 | **M9** | **无帧长上限**：超长行走整行读入；stdin 非法 UTF-8 → `UnicodeDecodeError`；stdout `BrokenPipe` 未捕获 | `arch_mcp.py:807-809`、`:791-804` | 限长 + 捕获 IO 错误 | 0.5d |
