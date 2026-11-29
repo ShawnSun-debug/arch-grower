@@ -5,15 +5,42 @@ from datetime import datetime
 from typing import List, Optional, Union
 
 from .common import (
-    ARCH_DIR, ArchEngineError, BASIC_PRESETS, GROUNDING_FILE, GROUND_TRUTH_FILE, MODES,
-    _default_config, _graph_if_any, _load_config, _load_graph, _mode_for, _save_config,
-    _shadow_commit, _state_needs_advanced, _today,
+    ARCH_DIR,
+    BASIC_PRESETS,
+    GROUND_TRUTH_FILE,
+    GROUNDING_FILE,
+    MODES,
+    ArchEngineError,
+    _default_config,
+    _graph_if_any,
+    _load_config,
+    _load_graph,
+    _mode_for,
+    _save_config,
+    _shadow_commit,
+    _state_needs_advanced,
+    _today,
 )
 from .graph import _find_any_node, _validate_topology
 from .records import (
-    LEGACY_GUIDE, NOT_MIGRATED_HINT, OPEN_KINDS, OPEN_OWNERS, _budget_warning, _context_keys,
-    _fact_line, _global_fact_budget, _grave_line, _is_global, _load_records, _matches, _next_id,
-    _normalize_scopes, _open_line, _records_enabled, _save_records, _scope_text,
+    LEGACY_GUIDE,
+    NOT_MIGRATED_HINT,
+    OPEN_KINDS,
+    OPEN_OWNERS,
+    _budget_warning,
+    _context_keys,
+    _fact_line,
+    _global_fact_budget,
+    _grave_line,
+    _is_global,
+    _load_records,
+    _matches,
+    _next_id,
+    _normalize_scopes,
+    _open_line,
+    _records_enabled,
+    _save_records,
+    _scope_text,
 )
 
 
@@ -31,8 +58,7 @@ def op_verify(
         return _verify_record(fact, constraint, scope, source, supersedes)
     if scope or source or supersedes:
         raise ArchEngineError(
-            "作用域 / 来源 / 取代关系需要结构化记录。\n"
-            "JIT 指令：先运行 arch migrate-records，再带这些参数重试。"
+            "作用域 / 来源 / 取代关系需要结构化记录。\nJIT 指令：先运行 arch migrate-records，再带这些参数重试。"
         )
 
     ARCH_DIR.mkdir(parents=True, exist_ok=True)
@@ -47,8 +73,9 @@ def op_verify(
     return f"已永久沉淀现实事实：\n{entry}\n{NOT_MIGRATED_HINT}"
 
 
-def _verify_record(fact: str, constraint: str, scope: Union[None, str, List[str]],
-                   source: str, supersedes: List[str]) -> str:
+def _verify_record(
+    fact: str, constraint: str, scope: Union[None, str, List[str]], source: str, supersedes: List[str]
+) -> str:
     rec = _load_records(for_write=True)
     by_id = {f["id"]: f for f in rec["facts"]}
     missing = [s for s in supersedes if s not in by_id]
@@ -83,12 +110,14 @@ def _verify_record(fact: str, constraint: str, scope: Union[None, str, List[str]
 def op_ground(source_type: str, source: str, note: str = "") -> str:
     ARCH_DIR.mkdir(parents=True, exist_ok=True)
     data = json.loads(GROUNDING_FILE.read_text(encoding="utf-8")) if GROUNDING_FILE.exists() else {"sources": []}
-    data["sources"].append({
-        "type": source_type,
-        "source": source,
-        "note": note,
-        "added_at": datetime.now().isoformat(timespec="seconds"),
-    })
+    data["sources"].append(
+        {
+            "type": source_type,
+            "source": source,
+            "note": note,
+            "added_at": datetime.now().isoformat(timespec="seconds"),
+        }
+    )
     GROUNDING_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return f"已挂载 Grounding 数据源 ({source_type}): {source}"
 
@@ -132,7 +161,9 @@ def op_open_resolve(item_id: str, resolution: str, constraint: str = "") -> str:
     if item is None:
         raise ArchEngineError(f"待办项 '{item_id}' 不存在。用 arch open list --all 查看编号。")
     if item.get("status") == "resolved":
-        raise ArchEngineError(f"待办项 '{item_id}' 已在 {item.get('resolved_at', '')} 解决：{item.get('resolution', '')}")
+        raise ArchEngineError(
+            f"待办项 '{item_id}' 已在 {item.get('resolved_at', '')} 解决：{item.get('resolution', '')}"
+        )
     if not resolution.strip():
         raise ArchEngineError("关闭待办项需要写明结论。")
     item["status"] = "resolved"
@@ -242,7 +273,7 @@ def op_legacy(action: str = "list", record_id: str = "", note: str = "", include
             f"{head}（待处理共 {left} 条）\n\n{item['text']}\n\n"
             "处理：按类型用 verify --scope [--supersedes] / graveyard add / open add / set-node-state 记录，"
             "流程规则移到项目 AGENTS.md，无用的不记；然后 "
-            f"arch legacy resolve --id {item['id']} --note \"拆为 ...\"（完整步骤：arch legacy list）。"
+            f'arch legacy resolve --id {item["id"]} --note "拆为 ..."（完整步骤：arch legacy list）。'
         )
     if action == "resolve":
         if item.get("status") == "resolved":
@@ -253,7 +284,7 @@ def op_legacy(action: str = "list", record_id: str = "", note: str = "", include
         _save_records(rec)
         _shadow_commit(f"legacy-{record_id}", f"legacy resolve {record_id}")
         left = sum(1 for lg in rec["legacy"] if lg.get("status") != "resolved")
-        return (f"已将 {record_id} 标记为已处理（原文仍保存在 records.json）。剩余待处理 {left} 条。")
+        return f"已将 {record_id} 标记为已处理（原文仍保存在 records.json）。剩余待处理 {left} 条。"
     raise ArchEngineError(f"legacy 的操作只能是 list / show / resolve，收到：{action}")
 
 
@@ -298,7 +329,7 @@ def op_config(
         raise ArchEngineError(f"未知 mode '{mode}'。可选：{' / '.join(MODES)}。")
     prev_mode = _load_config()["mode"]
     cfg = _default_config(preset) if preset is not None else _load_config()
-    cfg["mode"] = prev_mode   # switching preset keeps the mode
+    cfg["mode"] = prev_mode  # switching preset keeps the mode
     changed = preset is not None
     notes: List[str] = []
     if mode is not None and mode != prev_mode:
@@ -309,9 +340,10 @@ def op_config(
             )
         cfg["mode"] = mode
         changed = True
-        notes.append(f"[MODE] 已切换为 {mode} 模式。" + (
-            "MCP 工具列表已更新；高级命令说明见 references/advanced.md。" if mode == "advanced" else ""
-        ))
+        notes.append(
+            f"[MODE] 已切换为 {mode} 模式。"
+            + ("MCP 工具列表已更新；高级命令说明见 references/advanced.md。" if mode == "advanced" else "")
+        )
 
     if default_topology is not None:
         cfg["default_topology"] = _validate_topology(default_topology)
@@ -347,7 +379,8 @@ def op_config(
         cfg["mode"] = "advanced"
         changed = True
         notes.append(
-            f"[MODE] preset={cfg['preset']} / default_topology={cfg['default_topology']} 需要 advanced 模式，已自动切换。"
+            f"[MODE] preset={cfg['preset']} / default_topology={cfg['default_topology']} 需要 advanced 模式，"
+            "已自动切换。"
         )
 
     if changed:

@@ -19,7 +19,10 @@ from typing import Any, Dict, List, Union
 
 from .common import ArchEngineError
 from .graph import (
-    _edge_kind, _reject_manual_super_type, _validate_edge_kind, _validate_node_role,
+    _edge_kind,
+    _reject_manual_super_type,
+    _validate_edge_kind,
+    _validate_node_role,
 )
 from .kernel import Container, GraphTx
 from .records import _read_records, _records_enabled
@@ -57,6 +60,7 @@ def _orphan_scope_report(removed: List[str]) -> str:
         + "\n  用 arch rescope --id <记录ID> --scope <新作用域> 修正；"
         "已过时的旧结论用 arch verify --supersedes 取代。"
     )
+
 
 PATCH_OPS = ("add_node", "update_node", "remove_node", "add_edge", "update_edge", "remove_edge")
 PATCH_NODE_STATUSES = ("hole", "solid", "fog")
@@ -106,9 +110,14 @@ def _apply(c: Container, op: Dict[str, Any], where: str) -> str:
             raise ArchEngineError(f"{where}：add_node 需要 id 与 label。")
         fields = _node_fields({k: v for k, v in op.items() if k not in ("op", "id")}, where)
         node: Dict[str, Any] = {
-            "id": nid, "label": fields["label"], "status": fields.get("status", "hole"),
-            "type": fields.get("type", "port"), "stage": fields.get("stage", ""),
-            "spec": fields.get("spec", ""), "file_path": "", "last_tag": "",
+            "id": nid,
+            "label": fields["label"],
+            "status": fields.get("status", "hole"),
+            "type": fields.get("type", "port"),
+            "stage": fields.get("stage", ""),
+            "spec": fields.get("spec", ""),
+            "file_path": "",
+            "last_tag": "",
         }
         if fields.get("role"):
             node["role"] = fields["role"]
@@ -193,5 +202,6 @@ def op_patch(ops: Union[str, List[Dict[str, Any]]], scope: str = "") -> str:
         f"已在{('子系统 ' + scope) if scope else '顶层'}应用 {len(parsed)} 个底层操作，快照 {tag}：\n  "
         + "\n  ".join(lines)
         + _orphan_scope_report(removed)
-        + "\n\n" + op_focus(scope=scope)
+        + "\n\n"
+        + op_focus(scope=scope)
     )

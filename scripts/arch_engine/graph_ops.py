@@ -8,20 +8,59 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from .common import (
-    ARCH_DIR, ArchEngineError, BASIC_PRESETS, CONFIG_FILE, ENGINE_VERSION, MAX_ACTIVE_HOLES, MODES, _mode_for, GRAVEYARD_FILE, GROUNDING_FILE,
-    GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, SEED_FILE, _default_config, _init_shadow_git, _load_graph,
-    _run_shadow_git, _save_config, _shadow_commit, _shadow_enabled, _today, _tracked_arch_extras,
+    ARCH_DIR,
+    BASIC_PRESETS,
+    CONFIG_FILE,
+    ENGINE_VERSION,
+    GRAVEYARD_FILE,
+    GROUND_TRUTH_FILE,
+    GROUNDING_FILE,
+    MAX_ACTIVE_HOLES,
+    MODES,
+    OPEN_ITEMS_FILE,
+    RECORDS_FILE,
+    SEED_FILE,
+    ArchEngineError,
+    _default_config,
+    _init_shadow_git,
+    _load_graph,
+    _mode_for,
+    _run_shadow_git,
+    _save_config,
+    _shadow_commit,
+    _shadow_enabled,
+    _today,
+    _tracked_arch_extras,
 )
 from .graph import (
-    IMPL_LEVELS, VERIFY_LEVELS, VERIFY_TEXT, _container_topology, _edge_kind,
-    _edge_members, _is_feedback, _node_files, _node_state, _reject_manual_super_type, _star_hub_id,
-    _state_text, _store_files, _validate_edge_kind, _validate_node_role, _validate_topology,
-)
-from .records import (
-    GT_TITLE, GY_TITLE, _load_records, _md_is_boilerplate, _new_records, _next_id,
-    _records_enabled, _save_records,
+    IMPL_LEVELS,
+    VERIFY_LEVELS,
+    VERIFY_TEXT,
+    _container_topology,
+    _edge_kind,
+    _edge_members,
+    _is_feedback,
+    _node_files,
+    _node_state,
+    _reject_manual_super_type,
+    _star_hub_id,
+    _state_text,
+    _store_files,
+    _validate_edge_kind,
+    _validate_node_role,
+    _validate_topology,
 )
 from .kernel import GraphTx
+from .records import (
+    GT_TITLE,
+    GY_TITLE,
+    _load_records,
+    _md_is_boilerplate,
+    _new_records,
+    _next_id,
+    _records_enabled,
+    _save_records,
+)
 from .views import op_focus
 
 
@@ -154,7 +193,10 @@ def op_bootstrap(target_dir: str = "") -> str:
     dst_scripts = Path(target_dir).resolve() if target_dir else (ARCH_DIR / "scripts").resolve()
 
     if src_scripts.resolve() == dst_scripts:
-        return f"CLI 脚本已内置在当前项目目录：{dst_scripts}（版本 {ENGINE_VERSION}），可直接运行 python3 .arch/scripts/arch_cli.py。"
+        return (
+            f"CLI 脚本已内置在当前项目目录：{dst_scripts}（版本 {ENGINE_VERSION}），"
+            f"可直接运行 python3 .arch/scripts/arch_cli.py。"
+        )
 
     dst_scripts.mkdir(parents=True, exist_ok=True)
     for filename in ("arch_cli.py", "arch_mcp.py"):
@@ -181,7 +223,11 @@ def op_bootstrap(target_dir: str = "") -> str:
 
 
 def op_init(
-    seed: str, topology: str = "", preset: str = "standard", embed: bool = False, mode: str = "",
+    seed: str,
+    topology: str = "",
+    preset: str = "standard",
+    embed: bool = False,
+    mode: str = "",
 ) -> str:
     cfg = _default_config(preset)
     topo = _validate_topology(topology or cfg["default_topology"])
@@ -206,8 +252,11 @@ def op_init(
     SEED_FILE.write_text(f"# 项目初始意图 (SEED)\n\n{seed.strip()}\n", encoding="utf-8")
     _save_config(cfg)
 
-    old_md = [p for p in (GROUND_TRUTH_FILE, GRAVEYARD_FILE)
-              if p.exists() and not _md_is_boilerplate(p.read_text(encoding="utf-8"))]
+    old_md = [
+        p
+        for p in (GROUND_TRUTH_FILE, GRAVEYARD_FILE)
+        if p.exists() and not _md_is_boilerplate(p.read_text(encoding="utf-8"))
+    ]
     if not _records_enabled() and not old_md:
         # New projects start with typed records. A re-init over old-format md
         # leaves them alone; migrate-records converts them explicitly.
@@ -522,14 +571,16 @@ def op_reset_node(node_id: str, reason: str, scope: str = "") -> str:
     def write_graveyard() -> None:
         # Runs only after the graph change passed validation.
         if rec is not None:
-            rec["graveyard"].append({
-                "id": _next_id(rec["graveyard"], "GY"),
-                "node": node_id,
-                "scheme": old_label,
-                "reason": reason.strip(),
-                "date": _today(),
-                "detail": "",
-            })
+            rec["graveyard"].append(
+                {
+                    "id": _next_id(rec["graveyard"], "GY"),
+                    "node": node_id,
+                    "scheme": old_label,
+                    "reason": reason.strip(),
+                    "date": _today(),
+                    "detail": "",
+                }
+            )
             _save_records(rec)
         else:
             existing_gy = GRAVEYARD_FILE.read_text(encoding="utf-8") if GRAVEYARD_FILE.exists() else "# 踩坑记录\n\n"
@@ -560,9 +611,7 @@ def _bound_source_files(graph: Dict[str, Any]) -> List[str]:
 
 def op_fork(from_tag: str) -> str:
     if not _shadow_enabled():
-        raise ArchEngineError(
-            "ARCH_SHADOW=off 时无法 fork：回滚依赖 Shadow Git 快照。请去掉该环境变量后重试。"
-        )
+        raise ArchEngineError("ARCH_SHADOW=off 时无法 fork：回滚依赖 Shadow Git 快照。请去掉该环境变量后重试。")
     _init_shadow_git()
     # Source files bound to nodes travel with the snapshot (documented
     # behaviour), so the caller must be told which ones this checkout rewrites.
@@ -621,10 +670,7 @@ def op_fork(from_tag: str) -> str:
         except OSError:
             reverted.append(rel)
 
-    message = (
-        f"已成功安全回滚至 {from_tag} 并开启新分支 {branch_name}"
-        "（已保留所有避坑记录与项目预设）。"
-    )
+    message = f"已成功安全回滚至 {from_tag} 并开启新分支 {branch_name}（已保留所有避坑记录与项目预设）。"
     if reverted:
         message += "\n\n注意：以下已绑定节点的源码文件已随图一并回滚到该快照的内容：\n"
         message += "\n".join(f"  - {p}" for p in reverted)
@@ -659,16 +705,10 @@ def op_deactivate_node(
     outgoing = [e for e in c_edges if e["from"] == node_id and _edge_kind(e) != "bidirectional"]
     bidir_edges = [e for e in c_edges if _edge_kind(e) == "bidirectional" and node_id in (e["from"], e["to"])]
 
-    bridge_pairs = [
-        (inc, out)
-        for inc in incoming for out in outgoing
-        if inc["from"] != out["to"]
-    ]
+    bridge_pairs = [(inc, out) for inc in incoming for out in outgoing if inc["from"] != out["to"]]
     bridge_limit = int(cfg.get("auto_bridge_limit", 4))
     # The hub may be implicit (no role, picked by degree), so ask the star itself.
-    is_hub = node.get("role") == "hub" or (
-        _container_topology(c.raw) == "star" and _star_hub_id(c.raw) == node_id
-    )
+    is_hub = node.get("role") == "hub" or (_container_topology(c.raw) == "star" and _star_hub_id(c.raw) == node_id)
     slot_reasons: List[str] = []
     if is_hub and (bridge_pairs or len(bidir_edges) >= 2):
         slot_reasons.append("它是星形中枢，缝合会把外围节点两两连成网状")
@@ -704,9 +744,7 @@ def op_deactivate_node(
                 slot[key] = node[key]
         max_holes = int(cfg.get("max_active_holes", MAX_ACTIVE_HOLES))
         if sum(1 for n in c.nodes if n["status"] == "hole") >= max_holes:
-            hole_warning = (
-                f"\n[CIRCUIT_BREAKER_WARNING] 占位后未决空洞已超过上限 ({max_holes})，请优先收敛现有空洞。"
-            )
+            hole_warning = f"\n[CIRCUIT_BREAKER_WARNING] 占位后未决空洞已超过上限 ({max_holes})，请优先收敛现有空洞。"
         c.insert_node(slot, c.index(node_id) + 1)
         tx.replace_node_refs(node_id, slot_id)
     else:
@@ -745,8 +783,7 @@ def op_deactivate_node(
         info += (
             f"\n不适合自动缝合旁路（{'；'.join(slot_reasons)}），"
             f"已在原位置留下空白节点 '{slot['id']}' 占位，原有连线全部转到它身上。"
-            f"\nJIT 指令：与用户一起重新设计这个位置，确定后对 '{slot['id']}' 执行 collapse。"
-            + hole_warning
+            f"\nJIT 指令：与用户一起重新设计这个位置，确定后对 '{slot['id']}' 执行 collapse。" + hole_warning
         )
         return info + "\n\n" + op_focus(slot["id"], scope=scope)
     if bridged_edges:
@@ -821,9 +858,7 @@ def op_set_node_state(
     if node is None:
         raise ArchEngineError(f"节点 '{node_id}' 不存在。")
     if node["status"] == "super_node":
-        raise ArchEngineError(
-            f"'{node_id}' 是折叠模块，它的进度由子节点汇总。请对其中的子节点调用 set-node-state。"
-        )
+        raise ArchEngineError(f"'{node_id}' 是折叠模块，它的进度由子节点汇总。请对其中的子节点调用 set-node-state。")
     if impl and impl not in IMPL_LEVELS:
         raise ArchEngineError(f"impl 只能是 {' / '.join(IMPL_LEVELS)}，收到：{impl}")
     if verify and verify not in VERIFY_LEVELS:
@@ -846,7 +881,9 @@ def op_set_node_state(
         drop = {r.strip() for r in (drop_refs or [])}
         missing = sorted(drop - {r.strip() for r in new_refs})
         if missing:
-            raise ArchEngineError(f"要移除的引用不存在：{', '.join(missing)}。当前引用：{', '.join(state['refs']) or '无'}")
+            raise ArchEngineError(
+                f"要移除的引用不存在：{', '.join(missing)}。当前引用：{', '.join(state['refs']) or '无'}"
+            )
         node["refs"] = list(dict.fromkeys(r.strip() for r in new_refs if r.strip() and r.strip() not in drop))
     if file_paths is not None:
         _store_files(node, file_paths)

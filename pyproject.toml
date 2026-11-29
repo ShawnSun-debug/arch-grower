@@ -45,6 +45,5 @@ target-version = "py310"
 extend-exclude = ["tests/fuzz_ops.py"]
 
 [tool.ruff.lint]
-# 只强制防 bug 的规则，不碰风格：中英文混排的长行是既定写法，
-# E501/W 收进 select 只会逼出 50+ 行无意义换行或 noqa。
-select = ["E4", "E7", "E9", "F", "I"]
+# E501 也在内：全仓已用 ruff format 统一过一次，超长行从此是红线不是风格。
+select = ["E4", "E7", "E9", "E501", "F", "I"]

@@ -27,7 +27,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
-from .common import ArchEngineError, EDGE_KINDS, NODE_ROLES, TOPOLOGIES
+from .common import EDGE_KINDS, NODE_ROLES, TOPOLOGIES, ArchEngineError
 
 NODE_STATUSES = ("hole", "solid", "fog", "super_node")
 MODES = ("off", "warn", "strict")
@@ -35,9 +35,9 @@ MODES = ("off", "warn", "strict")
 
 @dataclass(frozen=True)
 class Violation:
-    code: str        # "I1".."I11"
-    severity: str    # "error" | "warning"
-    where: str       # container path, e.g. "root" or "root/sub_a"
+    code: str  # "I1".."I11"
+    severity: str  # "error" | "warning"
+    where: str  # container path, e.g. "root" or "root/sub_a"
     message: str
 
     def __str__(self) -> str:
@@ -211,7 +211,9 @@ def invariants_mode() -> str:
 
 
 def enforce(
-    graph: Dict[str, Any], cfg: Optional[Dict[str, Any]] = None, mode: str = "",
+    graph: Dict[str, Any],
+    cfg: Optional[Dict[str, Any]] = None,
+    mode: str = "",
 ) -> None:
     """Apply `mode` (default: ARCH_INVARIANTS); raise in strict mode on hard violations."""
     mode = mode if mode in MODES else invariants_mode()

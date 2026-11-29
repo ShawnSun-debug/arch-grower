@@ -17,7 +17,11 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import arch_engine as engine  # noqa: E402
 from arch_engine.common import (  # noqa: E402
-    ADVANCED_COMMANDS, BASIC_PRESETS, MODES, _project_mode, _require_command,
+    ADVANCED_COMMANDS,
+    BASIC_PRESETS,
+    MODES,
+    _project_mode,
+    _require_command,
 )
 
 # The engine keeps state in a relative `.arch/` directory. Hosts launch MCP
@@ -31,7 +35,9 @@ if _ARCH_ROOT:
 TOOLS: List[Dict[str, Any]] = [
     {
         "name": "arch_bootstrap",
-        "description": "将零依赖 CLI 引擎拷贝到项目的 .arch/scripts/ 下，后续可直接用 python3 .arch/scripts/arch_cli.py 运行。",
+        "description": (
+            "将零依赖 CLI 引擎拷贝到项目的 .arch/scripts/ 下，后续可直接用 python3 .arch/scripts/arch_cli.py 运行。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -60,7 +66,10 @@ TOOLS: List[Dict[str, Any]] = [
                 "mode": {
                     "type": "string",
                     "enum": list(MODES),
-                    "description": "可选：basic（默认，pipeline + standard/lean 最小路径）或 advanced；星形/环形拓扑与 agent/platform 预设自动用 advanced",
+                    "description": (
+                        "可选：basic（默认，pipeline + standard/lean 最小路径）或 advanced；"
+                        "星形/环形拓扑与 agent/platform 预设自动用 advanced"
+                    ),
                 },
             },
             "required": ["seed"],
@@ -68,7 +77,9 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_focus",
-        "description": "获取当前焦点 '?' 空洞节点的 1-Hop 上下文切片、北极星约束与最小闭环状态（支持 scope 下钻子系统）。",
+        "description": (
+            "获取当前焦点 '?' 空洞节点的 1-Hop 上下文切片、北极星约束与最小闭环状态（支持 scope 下钻子系统）。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -173,7 +184,11 @@ TOOLS: List[Dict[str, Any]] = [
                 "after_node": {"type": "string", "description": "可选：上游前驱节点 ID"},
                 "before_node": {"type": "string", "description": "可选：下游后继节点 ID"},
                 "contract": {"type": "string", "description": "连线契约描述"},
-                "kind": {"type": "string", "enum": list(engine.EDGE_KINDS), "description": "可选：新连线类型；同时给出 after_node 与 before_node 时默认沿用被拆开连线的类型"},
+                "kind": {
+                    "type": "string",
+                    "enum": list(engine.EDGE_KINDS),
+                    "description": "可选：新连线类型；同时给出 after_node 与 before_node 时默认沿用被拆开连线的类型",
+                },
                 "scope": {"type": "string", "description": "可选：子系统超级节点 ID"},
             },
             "required": ["node_id", "label", "spec"],
@@ -197,7 +212,10 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_deactivate",
-        "description": "将活跃节点下线移入战争迷雾区（fog）；简单链路自动缝合上下游，星形中枢、双向连线或缝合边超上限时在原位置留空白节点占位。",
+        "description": (
+            "将活跃节点下线移入战争迷雾区（fog）；"
+            "简单链路自动缝合上下游，星形中枢、双向连线或缝合边超上限时在原位置留空白节点占位。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -219,7 +237,11 @@ TOOLS: List[Dict[str, Any]] = [
                 "after_node": {"type": "string", "description": "可选：挂载在哪个上游节点之后"},
                 "before_node": {"type": "string", "description": "可选：插入在哪个下游节点之前"},
                 "contract": {"type": "string", "description": "连线契约描述"},
-                "kind": {"type": "string", "enum": list(engine.EDGE_KINDS), "description": "可选：新连线类型；同时给出 after_node 与 before_node 时默认沿用被拆开连线的类型"},
+                "kind": {
+                    "type": "string",
+                    "enum": list(engine.EDGE_KINDS),
+                    "description": "可选：新连线类型；同时给出 after_node 与 before_node 时默认沿用被拆开连线的类型",
+                },
                 "scope": {"type": "string", "description": "可选：子系统超级节点 ID"},
             },
             "required": ["node_id"],
@@ -234,7 +256,11 @@ TOOLS: List[Dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "node_ids": {"type": "array", "items": {"type": "string"}, "description": "待折叠的节点 ID（至少 2 个）"},
+                "node_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "待折叠的节点 ID（至少 2 个）",
+                },
                 "super_id": {"type": "string", "description": "超级节点 ID"},
                 "label": {"type": "string", "description": "模块名称"},
                 "spec": {"type": "string", "description": "模块整体职责描述"},
@@ -247,12 +273,19 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_promote",
-        "description": "自顶向下将单个节点升级为带独立拓扑（pipeline / star / ring）的子系统超级节点，内部生成初始骨架并保留外部边界端口。",
+        "description": (
+            "自顶向下将单个节点升级为带独立拓扑（pipeline / star / ring）的子系统超级节点，"
+            "内部生成初始骨架并保留外部边界端口。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "node_id": {"type": "string", "description": "待升级的节点 ID"},
-                "topology": {"type": "string", "enum": list(engine.TOPOLOGIES), "description": "子系统拓扑：pipeline / star / ring"},
+                "topology": {
+                    "type": "string",
+                    "enum": list(engine.TOPOLOGIES),
+                    "description": "子系统拓扑：pipeline / star / ring",
+                },
                 "label": {"type": "string", "description": "可选：更新子系统名称"},
                 "spec": {"type": "string", "description": "可选：更新子系统职责"},
                 "scope": {"type": "string", "description": "可选：父级子系统 ID"},
@@ -294,8 +327,8 @@ TOOLS: List[Dict[str, Any]] = [
                     "type": "array",
                     "description": (
                         "操作列表。每项 op 为 add_node {id,label,spec?,status?(hole/solid/fog),type?,stage?,role?} / "
-                        "update_node {id,set:{label|spec|status|type|stage|role}} / remove_node {id} / "
-                        "add_edge {from,to,kind?,contract?} / update_edge {from,to,contract?,kind?} / remove_edge {from,to}"
+                        "update_node {id,set:{label|spec|status|type|stage|role}} / remove_node {id} / add_edge "
+                        "{from,to,kind?,contract?} / update_edge {from,to,contract?,kind?} / remove_edge {from,to}"
                     ),
                     "items": {"type": "object"},
                 },
@@ -308,7 +341,8 @@ TOOLS: List[Dict[str, Any]] = [
         "name": "arch_verify",
         "description": (
             "沉淀已验证的客观事实与架构硬约束（结构化记录在 .arch/records.json，ground_truth.md 由工具生成）。"
-            "只与部分节点相关的事实务必给 scope，global 事实每次 focus 都会带上；过时的事实用 supersedes 取代，不要重复追加。"
+            "只与部分节点相关的事实务必给 scope，global 事实每次 focus 都会带上；"
+            "过时的事实用 supersedes 取代，不要重复追加。"
         ),
         "inputSchema": {
             "type": "object",
@@ -316,12 +350,14 @@ TOOLS: List[Dict[str, Any]] = [
                 "fact": {"type": "string", "description": "已验证的客观现实结论"},
                 "constraint": {"type": "string", "description": "由此推导出的架构硬约束"},
                 "scope": {
-                    "type": "array", "items": {"type": "string"},
+                    "type": "array",
+                    "items": {"type": "string"},
                     "description": "可选：作用域，global（默认）、节点 ID 或阶段名",
                 },
                 "source": {"type": "string", "description": "可选：证据来源路径，如 analysis/x/case.json#key"},
                 "supersedes": {
-                    "type": "array", "items": {"type": "string"},
+                    "type": "array",
+                    "items": {"type": "string"},
                     "description": "可选：被本条取代的旧事实编号（GT-xx）",
                 },
             },
@@ -362,8 +398,11 @@ TOOLS: List[Dict[str, Any]] = [
                 "question": {"type": "string", "description": "add：要弄清的问题"},
                 "kind": {"type": "string", "enum": ["device_test", "research", "decision"]},
                 "owner": {"type": "string", "enum": ["user", "agent"]},
-                "scope": {"type": "array", "items": {"type": "string"},
-                          "description": "add：作用域，global（默认）、节点 ID 或阶段名；list：按作用域精确筛选（取第一个）"},
+                "scope": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "add：作用域，global（默认）、节点 ID 或阶段名；list：按作用域精确筛选（取第一个）",
+                },
                 "blocking": {"type": "boolean", "description": "add：是否卡住开发；list：只列卡开发的"},
                 "id": {"type": "string", "description": "resolve：待办项编号 OI-xx"},
                 "resolution": {"type": "string", "description": "resolve：结论"},
@@ -376,7 +415,10 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_facts",
-        "description": "查询事实：缺省列 global 事实及字数；node_id 列与该节点（含阶段、折叠子节点）相关的事实和墓志；all=true 按作用域列全部。",
+        "description": (
+            "查询事实：缺省列 global 事实及字数；"
+            "node_id 列与该节点（含阶段、折叠子节点）相关的事实和墓志；all=true 按作用域列全部。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -388,7 +430,9 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_status",
-        "description": "项目进度总览：拓扑与预设、各节点实现进度与验证程度、未关闭与卡开发的待办项、记录统计与迁移提示。",
+        "description": (
+            "项目进度总览：拓扑与预设、各节点实现进度与验证程度、未关闭与卡开发的待办项、记录统计与迁移提示。"
+        ),
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -410,7 +454,9 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_graveyard_add",
-        "description": "记入一条墓志（被废弃的方案与原因），不重置节点。迁移旧墓志时使用；实现踩坑需要换方案时用 arch_reset_node。",
+        "description": (
+            "记入一条墓志（被废弃的方案与原因），不重置节点。迁移旧墓志时使用；实现踩坑需要换方案时用 arch_reset_node。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -423,7 +469,9 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_rescope",
-        "description": "修改事实 (GT-xx) 或待办项 (OI-xx) 的作用域，内容不变。迁移后把只与部分节点相关的 global 事实收窄时使用。",
+        "description": (
+            "修改事实 (GT-xx) 或待办项 (OI-xx) 的作用域，内容不变。迁移后把只与部分节点相关的 global 事实收窄时使用。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -452,14 +500,21 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_config",
-        "description": "查看或设置项目模式（basic / advanced）、preset 护栏与记录配置（max_chain_len、max_active_holes、allow_feedback、global_fact_limit 等）。",
+        "description": (
+            "查看或设置项目模式（basic / advanced）、preset 护栏与记录配置"
+            "（max_chain_len、max_active_holes、allow_feedback、global_fact_limit 等）。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "mode": {
                     "type": "string",
                     "enum": list(MODES),
-                    "description": "basic：只走流水线最小路径；advanced：解锁星形/环形拓扑、子系统（fold/promote/unfold）与记录维护工具。切换前先征得用户同意",
+                    "description": (
+                        "basic：只走流水线最小路径；"
+                        "advanced：解锁星形/环形拓扑、"
+                        "子系统（fold/promote/unfold）与记录维护工具。切换前先征得用户同意"
+                    ),
                 },
                 "preset": {"type": "string", "enum": list(engine.PRESETS)},
                 "default_topology": {"type": "string", "enum": list(engine.TOPOLOGIES)},
@@ -493,7 +548,9 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_export_task",
-        "description": "导出单个已确定节点的独立编码任务卡（含 Shadow Git 人工防覆盖校验），专供独立子代理在沙箱中执行。",
+        "description": (
+            "导出单个已确定节点的独立编码任务卡（含 Shadow Git 人工防覆盖校验），专供独立子代理在沙箱中执行。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -514,7 +571,8 @@ TOOLS: List[Dict[str, Any]] = [
                 "node_id": {"type": "string"},
                 "file_path": {"type": "string", "description": "实现文件（项目相对路径）"},
                 "file_paths": {
-                    "type": "array", "items": {"type": "string"},
+                    "type": "array",
+                    "items": {"type": "string"},
                     "description": "可选：节点由多个文件实现时传全部路径，代替 file_path",
                 },
                 "scope": {"type": "string", "description": "可选：子系统超级节点 ID"},
@@ -537,7 +595,10 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_reset_node",
-        "description": "现实运行踩坑时，保持主干拓扑不变，将报错叶子节点重置为 '?' 待定状态并把失败原因记录进 graveyard.md 避坑备忘。",
+        "description": (
+            "现实运行踩坑时，保持主干拓扑不变，"
+            "将报错叶子节点重置为 '?' 待定状态并把失败原因记录进 graveyard.md 避坑备忘。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -550,7 +611,9 @@ TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "arch_fork",
-        "description": "分支回滚：从指定 Shadow Git 快照标签安全回滚图状态（自动保留所有历史避坑记录、现实事实与项目预设）。",
+        "description": (
+            "分支回滚：从指定 Shadow Git 快照标签安全回滚图状态（自动保留所有历史避坑记录、现实事实与项目预设）。"
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -574,7 +637,7 @@ TOOLS: List[Dict[str, Any]] = [
 
 def _command_of(tool_name: str) -> str:
     """CLI command behind an MCP tool (`arch_graveyard_add` -> `graveyard`)."""
-    cmd = tool_name[len("arch_"):].replace("_", "-") if tool_name.startswith("arch_") else tool_name
+    cmd = tool_name[len("arch_") :].replace("_", "-") if tool_name.startswith("arch_") else tool_name
     return "graveyard" if cmd == "graveyard-add" else cmd
 
 
@@ -646,8 +709,10 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         )
     if name == "arch_focus":
         return engine.op_focus(
-            args.get("node_id"), scope=args.get("scope", ""),
-            full=bool(args.get("full")), budget=int(args.get("budget") or 0),
+            args.get("node_id"),
+            scope=args.get("scope", ""),
+            full=bool(args.get("full")),
+            budget=int(args.get("budget") or 0),
         )
     if name == "arch_collapse":
         return engine.op_collapse(
@@ -751,8 +816,11 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return engine.op_unfold(args["node_id"], args.get("attach") or {}, scope=args.get("scope", ""))
     if name == "arch_verify":
         return engine.op_verify(
-            args["fact"], args["constraint"],
-            scope=args.get("scope"), source=args.get("source", ""), supersedes=args.get("supersedes"),
+            args["fact"],
+            args["constraint"],
+            scope=args.get("scope"),
+            source=args.get("source", ""),
+            supersedes=args.get("supersedes"),
         )
     if name == "arch_set_node_state":
         return engine.op_set_node_state(
@@ -769,8 +837,11 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         action = args.get("action", "list")
         if action == "add":
             return engine.op_open_add(
-                args.get("question", ""), args.get("kind", ""), args.get("owner", ""),
-                scope=args.get("scope"), blocking=bool(args.get("blocking")),
+                args.get("question", ""),
+                args.get("kind", ""),
+                args.get("owner", ""),
+                scope=args.get("scope"),
+                blocking=bool(args.get("blocking")),
             )
         if action == "resolve":
             return engine.op_open_resolve(args.get("id", ""), args.get("resolution", ""), args.get("constraint", ""))
@@ -779,9 +850,11 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
             if isinstance(scope, list):
                 scope = scope[0] if scope else ""
             return engine.op_open_list(
-                node_id=args.get("node_id", ""), scope=scope,
+                node_id=args.get("node_id", ""),
+                scope=scope,
                 include_resolved=bool(args.get("include_resolved")),
-                owner=args.get("owner", ""), blocking_only=bool(args.get("blocking")),
+                owner=args.get("owner", ""),
+                blocking_only=bool(args.get("blocking")),
             )
         raise engine.ArchEngineError(f"arch_open 的 action 只能是 add / resolve / list，收到：{action}")
     if name == "arch_facts":
@@ -798,7 +871,10 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return engine.op_graveyard_add(args["node_id"], args["scheme"], args["reason"])
     if name == "arch_legacy":
         return engine.op_legacy(
-            args.get("action", "list"), args.get("id", ""), args.get("note", ""), bool(args.get("include_resolved")),
+            args.get("action", "list"),
+            args.get("id", ""),
+            args.get("note", ""),
+            bool(args.get("include_resolved")),
         )
     if name == "arch_config":
         return engine.op_config(
@@ -819,12 +895,16 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return engine.op_ground(args["source_type"], args["source"], args.get("note", ""))
     if name == "arch_export_task":
         return engine.op_export_task(
-            args["node_id"], scope=args.get("scope", ""),
-            full=bool(args.get("full")), force=bool(args.get("force")),
+            args["node_id"],
+            scope=args.get("scope", ""),
+            full=bool(args.get("full")),
+            force=bool(args.get("force")),
         )
     if name == "arch_commit_node":
         return engine.op_commit_node(
-            args["node_id"], args.get("file_paths") or args.get("file_path", ""), scope=args.get("scope", ""),
+            args["node_id"],
+            args.get("file_paths") or args.get("file_path", ""),
+            scope=args.get("scope", ""),
         )
     if name == "arch_sync_manual":
         return engine.op_sync_manual(args["node_id"], args["summary"], scope=args.get("scope", ""))

@@ -47,12 +47,14 @@ class PatchTestCase(unittest.TestCase):
 class PatchTest(PatchTestCase):
     def test_applies_all_ops_in_one_snapshot(self) -> None:
         step = self.disk()["step"]
-        out = arch_cli.op_patch([
-            {"op": "add_node", "id": "cache", "label": "Cache", "status": "solid"},
-            {"op": "add_edge", "from": "core_transform", "to": "cache", "contract": "get/put"},
-            {"op": "update_node", "id": "entry_input", "set": {"label": "HTTP 入口", "status": "solid"}},
-            {"op": "update_edge", "from": "entry_input", "to": "core_transform", "contract": "JSON"},
-        ])
+        out = arch_cli.op_patch(
+            [
+                {"op": "add_node", "id": "cache", "label": "Cache", "status": "solid"},
+                {"op": "add_edge", "from": "core_transform", "to": "cache", "contract": "get/put"},
+                {"op": "update_node", "id": "entry_input", "set": {"label": "HTTP 入口", "status": "solid"}},
+                {"op": "update_edge", "from": "entry_input", "to": "core_transform", "contract": "JSON"},
+            ]
+        )
         self.assertIn(f"patch-s{step + 1:02d}", out)
         g = self.disk()
         self.assertEqual(g["step"], step + 1)
@@ -65,10 +67,12 @@ class PatchTest(PatchTestCase):
     def test_failing_op_writes_nothing(self) -> None:
         before = self.disk()
         with self.assertRaises(ArchEngineError) as ctx:
-            arch_cli.op_patch([
-                {"op": "add_node", "id": "cache", "label": "Cache"},
-                {"op": "remove_edge", "from": "cache", "to": "nowhere"},
-            ])
+            arch_cli.op_patch(
+                [
+                    {"op": "add_node", "id": "cache", "label": "Cache"},
+                    {"op": "remove_edge", "from": "cache", "to": "nowhere"},
+                ]
+            )
         self.assertIn("第 2 个操作", str(ctx.exception))
         self.assertEqual(self.disk(), before)
 
@@ -124,14 +128,18 @@ class PatchTest(PatchTestCase):
         self.assertIn("已在顶层应用 1 个底层操作", out)
 
     def test_cli_file_and_ops(self) -> None:
-        Path("ops.json").write_text(json.dumps([{"op": "add_node", "id": "f", "label": "F", "status": "fog"}]),
-                                    encoding="utf-8")
+        Path("ops.json").write_text(
+            json.dumps([{"op": "add_node", "id": "f", "label": "F", "status": "fog"}]), encoding="utf-8"
+        )
         cli = [sys.executable, str(SCRIPTS / "arch_cli.py")]
-        res = subprocess.run(cli + ["patch", "--file", "ops.json"], capture_output=True, text=True,
-                             encoding="utf-8")
+        res = subprocess.run(cli + ["patch", "--file", "ops.json"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stderr)
-        res = subprocess.run(cli + ["patch", "--ops", '[{"op":"remove_node","id":"f"}]'],
-                             capture_output=True, text=True, encoding="utf-8")
+        res = subprocess.run(
+            cli + ["patch", "--ops", '[{"op":"remove_node","id":"f"}]'],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertNotIn("f", {n["id"] for n in self.disk()["nodes"]})
 

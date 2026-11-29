@@ -6,15 +6,22 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .common import ArchEngineError
 from .graph import (
-    SOLID_STATUSES, _container_topology, _edge_kind, _is_feedback, _max_subtree_depth,
-    _node_state, _sccs, _validate_topology,
+    SOLID_STATUSES,
+    _container_topology,
+    _edge_kind,
+    _is_feedback,
+    _max_subtree_depth,
+    _node_state,
+    _sccs,
+    _validate_topology,
 )
 from .kernel import GraphTx
 from .views import op_focus
 
 
 def _infer_folded_topology(
-    members: Dict[str, Dict[str, Any]], inner: List[Dict[str, Any]],
+    members: Dict[str, Dict[str, Any]],
+    inner: List[Dict[str, Any]],
 ) -> str:
     """Infer an internal topology for a folded subgraph when none was given explicitly.
 
@@ -26,7 +33,8 @@ def _infer_folded_topology(
     for h in hubs:
         nbrs = {
             e["to"] if e["from"] == h else e["from"]
-            for e in inner if h in (e["from"], e["to"]) and e["from"] != e["to"]
+            for e in inner
+            if h in (e["from"], e["to"]) and e["from"] != e["to"]
         }
         if nbrs:
             return "star"
@@ -42,9 +50,12 @@ def _infer_folded_topology(
 
 
 def _starter_subsystem_skeleton(
-    prefix: str, topology: str, stage: str = "",
+    prefix: str,
+    topology: str,
+    stage: str = "",
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[str], List[str]]:
     """Build starter hole nodes, inner_edges, entry_children and exit_children for `promote`."""
+
     def mk(nid: str, label: str, spec: str, role: str = "") -> Dict[str, Any]:
         node: Dict[str, Any] = {
             "id": nid,
@@ -177,7 +188,8 @@ def op_fold(
     # end-to-start feedback edge would otherwise put every node in one SCC and
     # let a fold of non-adjacent layers create a primary cycle.
     scc_of = _sccs(
-        (n["id"] for n in c_nodes), c_edges,
+        (n["id"] for n in c_nodes),
+        c_edges,
         include_feedback=_container_topology(container) != "pipeline",
     )
     member_sccs = {scc_of[nid] for nid in ids}
@@ -202,14 +214,18 @@ def op_fold(
     primary_inner = [e for e in inner if not _is_feedback(e)]
     entry_children = [nid for nid in ids if not any(e["to"] == nid for e in primary_inner)]
     if not entry_children:
-        entry_children = list(dict.fromkeys(e["to"] for e in incoming)) or [
-            nid for nid in ids if members[nid].get("role") in ("hub", "entry")
-        ] or [ids[0]]
+        entry_children = (
+            list(dict.fromkeys(e["to"] for e in incoming))
+            or [nid for nid in ids if members[nid].get("role") in ("hub", "entry")]
+            or [ids[0]]
+        )
     exit_children = [nid for nid in ids if not any(e["from"] == nid for e in primary_inner)]
     if not exit_children:
-        exit_children = list(dict.fromkeys(e["from"] for e in outgoing)) or [
-            nid for nid in ids if members[nid].get("role") in ("hub", "exit")
-        ] or [ids[-1]]
+        exit_children = (
+            list(dict.fromkeys(e["from"] for e in outgoing))
+            or [nid for nid in ids if members[nid].get("role") in ("hub", "exit")]
+            or [ids[-1]]
+        )
 
     sub_topo = _validate_topology(topology) if topology else _infer_folded_topology(members, inner)
     child_stages = {members[nid].get("stage", "") for nid in ids}
@@ -233,8 +249,7 @@ def op_fold(
     tx.commit(tag, f"fold {', '.join(ids)} -> {super_id}")
     return (
         f"已将 {len(ids)} 个节点折叠为超级节点 '{super_id}' ({label} · topology={sub_topo})，快照 {tag}。\n"
-        f"入口子节点：{', '.join(entry_children)}；出口子节点：{', '.join(exit_children)}。\n\n"
-        + op_focus(scope=scope)
+        f"入口子节点：{', '.join(entry_children)}；出口子节点：{', '.join(exit_children)}。\n\n" + op_focus(scope=scope)
     )
 
 
@@ -252,9 +267,7 @@ def op_promote(
     depth = c.depth
     node = c.get(node_id, allow_super=False)
     if node["status"] == "fog":
-        raise ArchEngineError(
-            f"节点 '{node_id}' 处于储备区 (fog)，请先 activate 激活后再升级为子系统。"
-        )
+        raise ArchEngineError(f"节点 '{node_id}' 处于储备区 (fog)，请先 activate 激活后再升级为子系统。")
     # A super_node hides its own impl / files from status, export-task and drift
     # checks, so promoting an implemented node would silently orphan them.
     state = _node_state(node)
@@ -263,7 +276,7 @@ def op_promote(
         raise ArchEngineError(
             f"节点 '{node_id}' 已有实现（impl={state['impl']}{bound}），升级为子系统后这些实现记录将无处挂载。\n"
             f"JIT 指令：先向用户确认拆分方案；若确认重新拆解，请先 arch reset-node --node {node_id} "
-            "--reason \"拆分为子系统\" 记录原实现，再 promote（已绑定文件会转到子系统的核心子节点上），"
+            '--reason "拆分为子系统" 记录原实现，再 promote（已绑定文件会转到子系统的核心子节点上），'
             "之后在子系统内用 commit-node 重新绑定到对应子节点。"
         )
 
@@ -276,7 +289,9 @@ def op_promote(
 
     sub_topo = _validate_topology(topology or cfg.get("default_topology", "pipeline"))
     children, inner_edges, entry_children, exit_children = _starter_subsystem_skeleton(
-        node_id, sub_topo, stage=node.get("stage", ""),
+        node_id,
+        sub_topo,
+        stage=node.get("stage", ""),
     )
 
     c.promote(node_id, children, inner_edges, entry_children, exit_children)
@@ -310,7 +325,9 @@ def op_promote(
 
 
 def op_unfold(
-    super_id: str, attach: Optional[Dict[str, str]] = None, scope: str = "",
+    super_id: str,
+    attach: Optional[Dict[str, str]] = None,
+    scope: str = "",
 ) -> str:
     """Restore a super node's children, inner edges and boundary edges.
 
@@ -327,7 +344,4 @@ def op_unfold(
 
     tag = f"unfold-{super_id}-s{tx.bump():02d}"
     tx.commit(tag, f"unfold {super_id}")
-    return (
-        f"已展开超级节点 '{super_id}'，恢复 {len(sn['children'])} 个子节点，快照 {tag}。\n\n"
-        + op_focus(scope=scope)
-    )
+    return f"已展开超级节点 '{super_id}'，恢复 {len(sn['children'])} 个子节点，快照 {tag}。\n\n" + op_focus(scope=scope)

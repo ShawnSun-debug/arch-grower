@@ -8,7 +8,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-
 ENGINE_VERSION = "0.2.0"
 
 ARCH_DIR = Path(".arch")
@@ -65,14 +64,16 @@ def _check_schema(data: Dict[str, Any], name: str) -> None:
             "（arch bootstrap，或用新版本重新拷贝 scripts/）。"
             "不要手工改 version 字段——那会让旧引擎静默丢掉它不认识的数据。"
         )
+
+
 MAX_UNFOLDED_SOLID = 7
-DEFAULT_GLOBAL_FACT_LIMIT = 3000   # characters of active `global` facts before warning
-REF_WHOLE_FILE_LIMIT = 4000        # a ref without '#section' is inlined only when this small
-REF_SECTION_LIMIT = 20000          # longest inlined ref section in an export-task
-DEFAULT_FOCUS_CHAR_LIMIT = 8000    # focus output is trimmed past this (`arch focus --full` skips)
+DEFAULT_GLOBAL_FACT_LIMIT = 3000  # characters of active `global` facts before warning
+REF_WHOLE_FILE_LIMIT = 4000  # a ref without '#section' is inlined only when this small
+REF_SECTION_LIMIT = 20000  # longest inlined ref section in an export-task
+DEFAULT_FOCUS_CHAR_LIMIT = 8000  # focus output is trimmed past this (`arch focus --full` skips)
 DEFAULT_EXPORT_TASK_CHAR_LIMIT = 30000  # total inlined ref content across one task card
-FOCUS_NEIGHBOR_LIMIT = 12          # 1-Hop neighbours listed before the rest are counted
-FOCUS_FOG_LIMIT = 8                # fog backlog entries listed in a focus slice
+FOCUS_NEIGHBOR_LIMIT = 12  # 1-Hop neighbours listed before the rest are counted
+FOCUS_FOG_LIMIT = 8  # fog backlog entries listed in a focus slice
 
 TOPOLOGIES = ("pipeline", "star", "ring")
 EDGE_KINDS = ("primary", "feedback", "bidirectional")
@@ -136,6 +137,7 @@ PRESETS: Dict[str, Dict[str, Any]] = {
 
 class ArchEngineError(Exception):
     """Domain error carrying JIT instructions for the Agent."""
+
     pass
 
 
@@ -151,8 +153,14 @@ class ArchEngineError(Exception):
 MODES = ("basic", "advanced")
 BASIC_PRESETS = ("standard", "lean")
 ADVANCED_COMMANDS = (
-    "fold", "promote", "unfold", "patch",
-    "graveyard", "rescope", "legacy", "migrate-records",
+    "fold",
+    "promote",
+    "unfold",
+    "patch",
+    "graveyard",
+    "rescope",
+    "legacy",
+    "migrate-records",
 )
 
 
@@ -172,7 +180,7 @@ def _state_needs_advanced() -> bool:
         if nested(graph.get("nodes") or []):
             return True
         if not RECORDS_FILE.exists():
-            return True   # old md records still need `migrate-records`
+            return True  # old md records still need `migrate-records`
     if RECORDS_FILE.exists():
         try:
             rec = json.loads(RECORDS_FILE.read_text(encoding="utf-8"))
@@ -255,9 +263,7 @@ def _require_command(command: str) -> None:
 
 def _default_config(preset: str = "standard") -> Dict[str, Any]:
     if preset not in PRESETS:
-        raise ArchEngineError(
-            f"未知 preset '{preset}'。可选预设：{', '.join(PRESETS)}。"
-        )
+        raise ArchEngineError(f"未知 preset '{preset}'。可选预设：{', '.join(PRESETS)}。")
     return dict(PRESETS[preset])
 
 
@@ -408,16 +414,12 @@ def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = Non
         if Path(p).exists():
             add_res = _run_shadow_git(["add", "-f", "--", p], check=False)
             if add_res.returncode != 0:
-                raise ArchEngineError(
-                    f"Shadow Git 暂存 '{p}' 失败：{add_res.stderr.strip() or add_res.stdout.strip()}"
-                )
+                raise ArchEngineError(f"Shadow Git 暂存 '{p}' 失败：{add_res.stderr.strip() or add_res.stdout.strip()}")
     res = _run_shadow_git(["diff", "--cached", "--quiet"], check=False)
     if res.returncode != 0:
         com_res = _run_shadow_git(["commit", "-m", message], check=False)
         if com_res.returncode != 0:
-            raise ArchEngineError(
-                f"Shadow Git 提交快照失败：{com_res.stderr.strip() or com_res.stdout.strip()}"
-            )
+            raise ArchEngineError(f"Shadow Git 提交快照失败：{com_res.stderr.strip() or com_res.stdout.strip()}")
     head_res = _run_shadow_git(["rev-parse", "--verify", "HEAD"], check=False)
     if head_res.returncode == 0:
         tag_res = _run_shadow_git(["tag", "-f", tag_name], check=False)
@@ -429,9 +431,7 @@ def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = Non
 
 def _load_graph() -> Dict[str, Any]:
     if not GRAPH_FILE.exists():
-        raise ArchEngineError(
-            "未找到 .arch/graph.json。请先调用 arch_init 初始化项目骨架。"
-        )
+        raise ArchEngineError("未找到 .arch/graph.json。请先调用 arch_init 初始化项目骨架。")
     data = json.loads(GRAPH_FILE.read_text(encoding="utf-8-sig"))
     _check_schema(data, ".arch/graph.json")
     return data

@@ -8,9 +8,14 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .common import (
-    ArchEngineError, EDGE_KINDS, MAX_ACTIVE_HOLES, NODE_ROLES, TOPOLOGIES, _run_shadow_git, _shadow_git_exists,
+    EDGE_KINDS,
+    MAX_ACTIVE_HOLES,
+    NODE_ROLES,
+    TOPOLOGIES,
+    ArchEngineError,
+    _run_shadow_git,
+    _shadow_git_exists,
 )
-
 
 # A changed diff line that declares a function / type, across common languages
 # (Python, JS/TS, Go, Rust, C#/Java-style modifiers). Anchored at the start of the
@@ -44,27 +49,21 @@ def _is_feedback(edge: Dict[str, Any]) -> bool:
 def _validate_topology(topology: str) -> str:
     topo = (topology or "pipeline").strip()
     if topo not in TOPOLOGIES:
-        raise ArchEngineError(
-            f"未知拓扑类型 '{topo}'。可选：{' / '.join(TOPOLOGIES)}。"
-        )
+        raise ArchEngineError(f"未知拓扑类型 '{topo}'。可选：{' / '.join(TOPOLOGIES)}。")
     return topo
 
 
 def _validate_edge_kind(kind: str) -> str:
     k = (kind or "primary").strip()
     if k not in EDGE_KINDS:
-        raise ArchEngineError(
-            f"未知连线类型 '{k}'。可选：{' / '.join(EDGE_KINDS)}。"
-        )
+        raise ArchEngineError(f"未知连线类型 '{k}'。可选：{' / '.join(EDGE_KINDS)}。")
     return k
 
 
 def _validate_node_role(role: str) -> str:
     r = (role or "").strip()
     if r not in NODE_ROLES:
-        raise ArchEngineError(
-            f"未知节点角色 '{r}'。可选：entry / exit / hub / spoke（或留空）。"
-        )
+        raise ArchEngineError(f"未知节点角色 '{r}'。可选：entry / exit / hub / spoke（或留空）。")
     return r
 
 
@@ -82,14 +81,17 @@ def _container_topology(container: Dict[str, Any]) -> str:
 
 
 def _resolve_container(
-    graph: Dict[str, Any], scope: str = "",
+    graph: Dict[str, Any],
+    scope: str = "",
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], int, List[str]]:
     """Return (container, nodes, edges, depth, path) for root or a nested super_node."""
     if not scope:
         return graph, graph["nodes"], graph["edges"], 0, []
 
     def search(
-        nodes: List[Dict[str, Any]], depth: int, path: List[str],
+        nodes: List[Dict[str, Any]],
+        depth: int,
+        path: List[str],
     ) -> Optional[Tuple[Dict[str, Any], List[Dict[str, Any]], List[Dict[str, Any]], int, List[str]]]:
         for n in nodes:
             if n["id"] == scope:
@@ -112,6 +114,7 @@ def _resolve_container(
 
 def _parent_container_of(graph: Dict[str, Any], target_id: str) -> Optional[Dict[str, Any]]:
     """Return the immediate container (root graph or super_node) holding target_id."""
+
     def search(container: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         for n in _container_nodes(container):
             if n["id"] == target_id:
@@ -135,7 +138,8 @@ def _max_subtree_depth(nodes: List[Dict[str, Any]]) -> int:
 
 
 def _active_topology(
-    container: Dict[str, Any], include_feedback: bool = True,
+    container: Dict[str, Any],
+    include_feedback: bool = True,
 ) -> Tuple[Dict[str, List[str]], Dict[str, int], Dict[str, int]]:
     """Adjacency and degrees of the active nodes (every node that is not fog)."""
     nodes = _container_nodes(container)
@@ -170,15 +174,15 @@ def _iter_all_nodes(nodes: List[Dict[str, Any]]):
 def _find_container(container: Dict[str, Any], node_id: str) -> Optional[Dict[str, Any]]:
     """Return the direct super_node child of `container` that (transitively) holds node_id."""
     for n in _container_nodes(container):
-        if n["status"] == "super_node" and any(
-            c["id"] == node_id for c in _iter_all_nodes(n.get("children", []))
-        ):
+        if n["status"] == "super_node" and any(c["id"] == node_id for c in _iter_all_nodes(n.get("children", []))):
             return n
     return None
 
 
 def _get_node(
-    container: Dict[str, Any], node_id: str, allow_super: bool = True,
+    container: Dict[str, Any],
+    node_id: str,
+    allow_super: bool = True,
 ) -> Dict[str, Any]:
     """Look up a direct child node in `container`, with JIT guidance for super nodes."""
     for n in _container_nodes(container):
@@ -186,20 +190,24 @@ def _get_node(
             if not allow_super and n["status"] == "super_node":
                 raise ArchEngineError(
                     f"节点 '{node_id}' 是折叠后的超级节点，不能直接执行该操作。\n"
-                    f"JIT 指令：可传入 --in {node_id} 进入该子系统操作其内部节点，或先调用 arch_unfold(node_id='{node_id}') 展开。"
+                    f"JIT 指令：可传入 --in {node_id} 进入该子系统操作其内部节点，"
+                    f"或先调用 arch_unfold(node_id='{node_id}') 展开。"
                 )
             return n
     holder = _find_container(container, node_id)
     if holder:
         raise ArchEngineError(
             f"节点 '{node_id}' 已折叠在超级节点 '{holder['id']}' 内。\n"
-            f"JIT 指令：使用 --in {holder['id']} 在子系统作用域内操作，或先调用 arch_unfold(node_id='{holder['id']}') 展开后再操作。"
+            f"JIT 指令：使用 --in {holder['id']} 在子系统作用域内操作，"
+            f"或先调用 arch_unfold(node_id='{holder['id']}') 展开后再操作。"
         )
     raise ArchEngineError(f"节点 '{node_id}' 不存在。")
 
 
 def _sccs(
-    node_ids: Iterable[str], edges: List[Dict[str, Any]], include_feedback: bool = True,
+    node_ids: Iterable[str],
+    edges: List[Dict[str, Any]],
+    include_feedback: bool = True,
 ) -> Dict[str, int]:
     """Tarjan's strongly connected components: node_id -> component index."""
     ids = list(node_ids)
@@ -293,14 +301,13 @@ def _compact_node(node: Dict[str, Any]) -> Dict[str, Any]:
     """Super nodes appear in slices as one module: children shown as id/label only."""
     if node["status"] != "super_node":
         return node
-    view = {k: v for k, v in node.items()
-            if k not in ("children", "inner_edges", "parent_ports")}
+    view = {k: v for k, v in node.items() if k not in ("children", "inner_edges", "parent_ports")}
     view["topology"] = _container_topology(node)
     view["sub_ready"] = _is_super_ready(node)
     view["folded_children"] = [
         {"id": c["id"], "label": c["label"], "status": c["status"], "topology": _container_topology(c)}
-        if c["status"] == "super_node" else
-        {"id": c["id"], "label": c["label"], "status": c["status"], "impl": _node_state(c)["impl"]}
+        if c["status"] == "super_node"
+        else {"id": c["id"], "label": c["label"], "status": c["status"], "impl": _node_state(c)["impl"]}
         for c in node["children"]
     ]
     leaves = [c for c in _iter_all_nodes(node["children"]) if c["status"] != "super_node"]
@@ -333,7 +340,8 @@ def _is_super_ready(sn: Dict[str, Any], _seen: Optional[Set[str]] = None) -> boo
 
 
 def _flatten_folds(
-    container: Dict[str, Any], _seen: Optional[Set[str]] = None,
+    container: Dict[str, Any],
+    _seen: Optional[Set[str]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, str]]:
     """Expand compatible super_nodes into their original nodes and edges.
 
@@ -345,13 +353,14 @@ def _flatten_folds(
       subsystems atomic so their own readiness gates the spoke.
     """
     parent_topo = _container_topology(container)
-    parent_has_top_hub = (
-        parent_topo == "star"
-        and any(n.get("role") == "hub" and n["status"] != "super_node" for n in _container_nodes(container))
+    parent_has_top_hub = parent_topo == "star" and any(
+        n.get("role") == "hub" and n["status"] != "super_node" for n in _container_nodes(container)
     )
     expandable = (
-        {"pipeline"} if parent_topo == "pipeline"
-        else {"ring", "pipeline"} if parent_topo == "ring"
+        {"pipeline"}
+        if parent_topo == "pipeline"
+        else {"ring", "pipeline"}
+        if parent_topo == "ring"
         else (set() if parent_has_top_hub else {"star"})
     )
 
@@ -563,7 +572,8 @@ def _solid_star(container: Dict[str, Any], _seen: Optional[Set[str]] = None) -> 
 
 
 def _container_skeleton(
-    container: Dict[str, Any], _seen: Optional[Set[str]] = None,
+    container: Dict[str, Any],
+    _seen: Optional[Set[str]] = None,
 ) -> Optional[List[str]]:
     """Topology-aware walking skeleton for a single container (root or super_node)."""
     topo = _container_topology(container)
@@ -759,8 +769,7 @@ def _check_node_drift(node: Dict[str, Any]) -> None:
     diff_res = _run_shadow_git(["diff", last_tag, "--"] + files, check=False)
     if diff_res.stdout.strip():
         sig_changed = any(
-            not line.startswith(("+++", "---")) and SIGNATURE_LINE.match(line)
-            for line in diff_res.stdout.splitlines()
+            not line.startswith(("+++", "---")) and SIGNATURE_LINE.match(line) for line in diff_res.stdout.splitlines()
         )
         if sig_changed:
             raise ArchEngineError(
@@ -842,7 +851,8 @@ def _find_any_node(graph: Dict[str, Any], node_id: str) -> Optional[Dict[str, An
 def _reject_manual_super_type(node_type: str) -> None:
     if node_type == "super_node":
         raise ArchEngineError(
-            "超级节点只能通过 arch_fold 折叠子图或 arch_promote 升级子系统生成，不能用 collapse / add-node 直接指定类型。"
+            "超级节点只能通过 arch_fold 折叠子图或 arch_promote 升级子系统生成，"
+            "不能用 collapse / add-node 直接指定类型。"
         )
 
 

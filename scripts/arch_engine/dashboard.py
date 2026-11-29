@@ -8,15 +8,32 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from .common import (
-    ARCH_DIR, DASHBOARD_TEMPLATE, GRAVEYARD_FILE, GROUND_TRUTH_FILE, SEED_FILE,
-    _load_config, _load_graph,
+    ARCH_DIR,
+    DASHBOARD_TEMPLATE,
+    GRAVEYARD_FILE,
+    GROUND_TRUTH_FILE,
+    SEED_FILE,
+    _load_config,
+    _load_graph,
 )
 from .graph import (
-    _container_skeleton, _container_topology, _container_warnings, _find_walking_skeleton,
-    _is_super_ready, _iter_all_nodes, _next_focus_hole, _node_state, _topological_order,
+    _container_skeleton,
+    _container_topology,
+    _container_warnings,
+    _find_walking_skeleton,
+    _is_super_ready,
+    _iter_all_nodes,
+    _next_focus_hole,
+    _node_state,
+    _topological_order,
 )
 from .records import (
-    _active_facts, _fact_line, _grave_line, _is_global, _read_records, _records_enabled,
+    _active_facts,
+    _fact_line,
+    _grave_line,
+    _is_global,
+    _read_records,
+    _records_enabled,
 )
 
 
@@ -39,9 +56,10 @@ def op_export_ui(out_path: str = "") -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
 
     seed_raw = SEED_FILE.read_text(encoding="utf-8") if SEED_FILE.exists() else ""
-    seed = "\n".join(
-        ln for ln in seed_raw.splitlines() if ln.strip() and not ln.lstrip().startswith("#")
-    ).strip() or "架构图"
+    seed = (
+        "\n".join(ln for ln in seed_raw.splitlines() if ln.strip() and not ln.lstrip().startswith("#")).strip()
+        or "架构图"
+    )
 
     subsystems: Dict[str, Any] = {}
     for n in _iter_all_nodes(graph["nodes"]):
@@ -75,9 +93,7 @@ def op_export_ui(out_path: str = "") -> str:
             "max_hub_degree": cfg["max_hub_degree"],
             "max_cycle_len": cfg["max_cycle_len"],
         },
-        "node_state": {
-            n["id"]: _node_state(n) for n in _iter_all_nodes(graph["nodes"]) if n["status"] != "super_node"
-        },
+        "node_state": {n["id"]: _node_state(n) for n in _iter_all_nodes(graph["nodes"]) if n["status"] != "super_node"},
         "records": {"enabled": False},
     }
     if _records_enabled():
@@ -87,8 +103,10 @@ def op_export_ui(out_path: str = "") -> str:
         payload["graveyard"] = [_grave_line(g) for g in rec["graveyard"]]
         payload["records"] = {
             "enabled": True,
-            "facts": [{"id": f["id"], "scope": f.get("scope") or ["global"], "line": _fact_line(f, show_scope=False)}
-                      for f in active],
+            "facts": [
+                {"id": f["id"], "scope": f.get("scope") or ["global"], "line": _fact_line(f, show_scope=False)}
+                for f in active
+            ],
             "graveyard": [{"id": g["id"], "node": g["node"], "line": _grave_line(g)} for g in rec["graveyard"]],
             "open_items": [o for o in rec["open_items"] if o.get("status") != "resolved"],
             "legacy_open": sum(1 for lg in rec["legacy"] if lg.get("status") != "resolved"),
@@ -97,8 +115,7 @@ def op_export_ui(out_path: str = "") -> str:
         payload["ground_truth"] = _md_bullets(GROUND_TRUTH_FILE)
         payload["graveyard"] = _md_bullets(GRAVEYARD_FILE)
     data = (
-        json.dumps(payload, ensure_ascii=False)
-        .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+        json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     )
     template = DASHBOARD_TEMPLATE.read_text(encoding="utf-8")
     tokens = {"__ARCH_TITLE__": html.escape(seed[:40]), "__ARCH_DATA__": data}

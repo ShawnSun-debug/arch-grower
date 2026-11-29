@@ -36,10 +36,13 @@ def edge(u, v, **kw):
 def base_graph():
     """a -> S{x -> y} -> c, with the boundary edges carrying provenance."""
     sub = node(
-        "S", "super_node", type="super_node",
+        "S",
+        "super_node",
+        type="super_node",
         children=[node("x"), node("y")],
         inner_edges=[edge("x", "y")],
-        entry_children=["x"], exit_children=["y"],
+        entry_children=["x"],
+        exit_children=["y"],
     )
     return {
         "step": 1,
@@ -173,8 +176,7 @@ class EnforceModeTest(unittest.TestCase):
         self.assertIn("[GraphInvariant:I3]", str(ctx.exception))
 
     def test_warn_prints_and_returns(self):
-        with mock.patch.dict(os.environ, {"ARCH_INVARIANTS": "warn"}), \
-                mock.patch("sys.stderr") as err:
+        with mock.patch.dict(os.environ, {"ARCH_INVARIANTS": "warn"}), mock.patch("sys.stderr") as err:
             enforce(self.bad())
         self.assertTrue(any("I3" in str(c) for c in err.write.call_args_list))
 

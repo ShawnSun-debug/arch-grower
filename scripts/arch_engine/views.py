@@ -112,8 +112,7 @@ def op_doctor() -> str:
         if mode != "strict":
             out.append("")
             out.append(
-                "注意：warn 模式下这些违规仍会被写盘并打快照。修完后可用 "
-                "ARCH_INVARIANTS=strict 让引擎直接拦截。"
+                "注意：warn 模式下这些违规仍会被写盘并打快照。修完后可用 ARCH_INVARIANTS=strict 让引擎直接拦截。"
             )
 
     known = set()
@@ -148,8 +147,7 @@ def op_doctor() -> str:
     if cfg_error:
         out.append(f"- 配置：损坏 —— {cfg_error.splitlines()[0]}")
         out.append(
-            "  → 删除 .arch/config.json 会回落到默认配置（standard preset），"
-            "再用 arch config --preset <名字> 重设。"
+            "  → 删除 .arch/config.json 会回落到默认配置（standard preset），再用 arch config --preset <名字> 重设。"
         )
     version_file = ARCH_DIR / "scripts" / "VERSION"
     if version_file.exists():
@@ -169,8 +167,16 @@ def _boundary_edges(graph: Dict[str, Any], scope: str) -> Dict[str, List[Dict[st
     if parent is None:
         return {"in": [], "out": []}
     p_edges = _container_edges(parent)
-    b_in = [_public_edge(e) for e in p_edges if e["to"] == scope or (_edge_kind(e) == "bidirectional" and e["from"] == scope)]
-    b_out = [_public_edge(e) for e in p_edges if e["from"] == scope or (_edge_kind(e) == "bidirectional" and e["to"] == scope)]
+    b_in = [
+        _public_edge(e)
+        for e in p_edges
+        if e["to"] == scope or (_edge_kind(e) == "bidirectional" and e["from"] == scope)
+    ]
+    b_out = [
+        _public_edge(e)
+        for e in p_edges
+        if e["from"] == scope or (_edge_kind(e) == "bidirectional" and e["to"] == scope)
+    ]
     return {"in": b_in, "out": b_out}
 
 
@@ -300,7 +306,8 @@ def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = Fal
     if scope or topo != "pipeline":
         crumb = " › ".join(["root", *path])
         out.append(
-            f"=== 当前作用域: {crumb} [topology: {topo} · depth {depth}/{cfg['max_depth']} · preset: {cfg['preset']}] ==="
+            f"=== 当前作用域: {crumb} [topology: {topo} · depth {depth}/{cfg['max_depth']} · "
+            f"preset: {cfg['preset']}] ==="
         )
 
     out.extend(_container_warnings(container, cfg))
@@ -314,14 +321,8 @@ def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = Fal
         return "\n".join(out)
 
     tid = target["id"]
-    in_edges = [
-        e for e in c_edges
-        if e["to"] == tid or (_edge_kind(e) == "bidirectional" and e["from"] == tid)
-    ]
-    out_edges = [
-        e for e in c_edges
-        if e["from"] == tid or (_edge_kind(e) == "bidirectional" and e["to"] == tid)
-    ]
+    in_edges = [e for e in c_edges if e["to"] == tid or (_edge_kind(e) == "bidirectional" and e["from"] == tid)]
+    out_edges = [e for e in c_edges if e["from"] == tid or (_edge_kind(e) == "bidirectional" and e["to"] == tid)]
     neighbor_ids = (
         {e["from"] for e in in_edges}
         | {e["to"] for e in in_edges}
@@ -365,10 +366,7 @@ def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = Fal
             bits.append(f"{hidden_edges} 条连线")
         if hidden_fog:
             bits.append(f"{hidden_fog} 个储备节点")
-        out.append(
-            "…（另有 " + "、".join(bits) + "未列入切片：arch focus --full 展开，"
-            "或 arch export-ui 看全图）"
-        )
+        out.append("…（另有 " + "、".join(bits) + "未列入切片：arch focus --full 展开，或 arch export-ui 看全图）")
     if rec is not None:
         keys = _context_keys(graph, tid, neighbor_ids)
         if scope:
@@ -391,8 +389,9 @@ def _related_records(rec: Dict[str, Any], keys: set, global_open: str = "blockin
     facts = [f for f in active if not _is_global(f) and _matches(f, keys)]
     graves = [g for g in rec["graveyard"] if g["node"] in keys]
     open_all = [o for o in rec["open_items"] if o.get("status") != "resolved"]
-    opens = [o for o in open_all if _matches(o, keys)
-             or (global_open == "blocking" and _is_global(o) and o.get("blocking"))]
+    opens = [
+        o for o in open_all if _matches(o, keys) or (global_open == "blocking" and _is_global(o) and o.get("blocking"))
+    ]
 
     out: List[str] = []
     if facts:
@@ -416,8 +415,11 @@ def _related_records(rec: Dict[str, Any], keys: set, global_open: str = "blockin
     hidden = [h for h in hidden if h[0] > 0]
     if hidden:
         out.append(
-            "另有 " + "、".join(f"{n} {what}" for n, what, _ in hidden) + " 未展开（"
-            + " / ".join(dict.fromkeys(cmd for _, _, cmd in hidden)) + " 查看）。"
+            "另有 "
+            + "、".join(f"{n} {what}" for n, what, _ in hidden)
+            + " 未展开（"
+            + " / ".join(dict.fromkeys(cmd for _, _, cmd in hidden))
+            + " 查看）。"
         )
     legacy_open = sum(1 for lg in rec["legacy"] if lg.get("status") != "resolved")
     if legacy_open:
@@ -447,9 +449,9 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False, force: boo
         if scope:
             keys.add(scope)
         blocking = [
-            o for o in rec["open_items"]
-            if o.get("status") != "resolved" and o.get("blocking")
-            and not _is_global(o) and _matches(o, keys)
+            o
+            for o in rec["open_items"]
+            if o.get("status") != "resolved" and o.get("blocking") and not _is_global(o) and _matches(o, keys)
         ]
     if blocking and not force:
         raise ArchEngineError(
@@ -460,13 +462,9 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False, force: boo
             "加 --force 强行导出。"
         )
 
-    in_edges = [
-        e for e in c_edges
-        if e["to"] == node_id or (_edge_kind(e) == "bidirectional" and e["from"] == node_id)
-    ]
+    in_edges = [e for e in c_edges if e["to"] == node_id or (_edge_kind(e) == "bidirectional" and e["from"] == node_id)]
     out_edges = [
-        e for e in c_edges
-        if e["from"] == node_id or (_edge_kind(e) == "bidirectional" and e["to"] == node_id)
+        e for e in c_edges if e["from"] == node_id or (_edge_kind(e) == "bidirectional" and e["to"] == node_id)
     ]
 
     task: Dict[str, Any] = {
@@ -500,18 +498,18 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False, force: boo
         task["global_facts"] = [_fact_line(f, show_scope=False) for f in kept_globals]
         if hidden_globals:
             task["global_facts_omitted"] = (
-                f"{hidden_globals} 条 global 事实超出预算未内联；arch facts --all 查看，"
-                "或用 arch rescope 收窄作用域"
+                f"{hidden_globals} 条 global 事实超出预算未内联；arch facts --all 查看，或用 arch rescope 收窄作用域"
             )
         task["node_facts"] = [_fact_line(f) for f in active if not _is_global(f) and _matches(f, keys)]
         task["graveyard"] = [_grave_line(g) for g in rec["graveyard"] if g["node"] == node_id]
         task["open_items"] = [
-            _open_line(o) for o in rec["open_items"]
-            if o.get("status") != "resolved"
-            and (_matches(o, keys) or (_is_global(o) and o.get("blocking")))
+            _open_line(o)
+            for o in rec["open_items"]
+            if o.get("status") != "resolved" and (_matches(o, keys) or (_is_global(o) and o.get("blocking")))
         ]
         global_blockers = [
-            _open_line(o) for o in rec["open_items"]
+            _open_line(o)
+            for o in rec["open_items"]
             if o.get("status") != "resolved" and o.get("blocking") and _is_global(o)
         ]
         if global_blockers:
@@ -521,9 +519,7 @@ def op_export_task(node_id: str, scope: str = "", full: bool = False, force: boo
         task["global_ground_truth"] = (
             GROUND_TRUTH_FILE.read_text(encoding="utf-8").strip() if GROUND_TRUTH_FILE.exists() else ""
         )
-        task["global_graveyard"] = (
-            GRAVEYARD_FILE.read_text(encoding="utf-8").strip() if GRAVEYARD_FILE.exists() else ""
-        )
+        task["global_graveyard"] = GRAVEYARD_FILE.read_text(encoding="utf-8").strip() if GRAVEYARD_FILE.exists() else ""
         task["records_hint"] = NOT_MIGRATED_HINT
     refs = _node_state(node)["refs"]
     if refs:
@@ -554,6 +550,7 @@ def op_facts(node_id: str = "", all_scopes: bool = False, with_superseded: bool 
     rec = _load_records()
     gone = _superseded_ids(rec)
     facts = rec["facts"] if with_superseded else _active_facts(rec)
+
     def line(f, **kw):
         return _fact_line(f, superseded_by=gone.get(f["id"], ""), **kw)
 
@@ -652,7 +649,9 @@ def op_status() -> str:
             extra.append(f"文件 {len(st['files'])}")
         if st["refs"]:
             extra.append(f"引用 {len(st['refs'])}")
-        state = _state_text(n) if n["status"] == "solid" else {"hole": "待定", "fog": "储备"}.get(n["status"], n["status"])
+        state = (
+            _state_text(n) if n["status"] == "solid" else {"hole": "待定", "fog": "储备"}.get(n["status"], n["status"])
+        )
         out.append(f"{pad}{n['id']} [{n['status']}] {state}" + (f" · {' · '.join(extra)}" if extra else ""))
 
     for n in graph["nodes"]:

@@ -9,11 +9,17 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 from .common import (
-    ArchEngineError, DEFAULT_GLOBAL_FACT_LIMIT, GRAVEYARD_FILE, GROUND_TRUTH_FILE,
-    OPEN_ITEMS_FILE, RECORDS_FILE, SCHEMA_VERSION, _atomic_write, _check_schema,
+    DEFAULT_GLOBAL_FACT_LIMIT,
+    GRAVEYARD_FILE,
+    GROUND_TRUTH_FILE,
+    OPEN_ITEMS_FILE,
+    RECORDS_FILE,
+    SCHEMA_VERSION,
+    ArchEngineError,
+    _atomic_write,
+    _check_schema,
 )
 from .graph import _find_any_node, _iter_all_nodes
-
 
 # records.json is the source of truth once a project is migrated; the md files
 # are rendered from it for people and Git diffs. A project without records.json
@@ -49,7 +55,8 @@ LEGACY_GUIDE = """\
      只有对所有节点都成立才省略 --scope（即 global）；与已有事实矛盾或更新它时加 --supersedes GT-xx。
      改写用户确认过的约束时保持原意，不要加减条件。
    - 废弃方案 → arch graveyard add --node <节点ID> --scheme <方案> --reason <原因>
-   - 待实测 / 待调研 / 待决策 → arch open add --question --kind device_test|research|decision --owner user|agent --scope <节点> [--blocking]
+   - 待实测 / 待调研 / 待决策 → arch open add --question --scope <节点> [--blocking]
+      kind 选 device_test | research | decision，owner 选 user | agent
    - 实现进度、验证程度、文档引用、实现文件 → arch set-node-state --node <节点ID> --impl/--verify/--add-ref/--file-path
    - 流程规则（怎么提交、怎么评审等）→ 移到项目的 AGENTS.md，不进 arch 记录
    - 调查过程 → 只把结论记为事实，用 --source 指向证据，不抄过程
@@ -63,7 +70,7 @@ def legacy_hint(count: int) -> str:
     return (
         f"[LEGACY_RECORDS] 还有 {count} 条迁移原文待处理：arch legacy show 读下一条，按类型用 "
         "verify --scope / graveyard add / open add / set-node-state 记录（流程规则移到项目 AGENTS.md），"
-        "再 legacy resolve --id LG-xx --note \"拆为 ...\"；legacy list 为空才算迁移完成。"
+        '再 legacy resolve --id LG-xx --note "拆为 ..."；legacy list 为空才算迁移完成。'
     )
 
 
@@ -303,6 +310,7 @@ def _matches(record: Dict[str, Any], keys: set) -> bool:
 
 # ---------------------------------------------------------------- formatting
 
+
 def _fact_head(f: Dict[str, Any]) -> str:
     """`- [GT-xx] text -> 架构约束：constraint`, without the arrow when there is no constraint."""
     head = f"- [{f['id']}] {f['text']}"
@@ -346,6 +354,7 @@ def _open_line(o: Dict[str, Any]) -> str:
 
 # ----------------------------------------------------------------- rendering
 
+
 def _render_legacy(rec: Dict[str, Any], source: str) -> List[str]:
     items = [lg for lg in rec["legacy"] if lg.get("source") == source and lg.get("status") != "resolved"]
     if not items:
@@ -369,11 +378,15 @@ def _render_ground_truth(rec: Dict[str, Any]) -> str:
         lines += [f"## 作用域 · {scope}", ""]
         for f in facts:
             lines.append(_fact_head(f))
-            meta = [x for x in (
-                f"来源：{f['source']}" if f.get("source") else "",
-                f"日期：{f['date']}" if f.get("date") else "",
-                f"取代：{', '.join(f['supersedes'])}" if f.get("supersedes") else "",
-            ) if x]
+            meta = [
+                x
+                for x in (
+                    f"来源：{f['source']}" if f.get("source") else "",
+                    f"日期：{f['date']}" if f.get("date") else "",
+                    f"取代：{', '.join(f['supersedes'])}" if f.get("supersedes") else "",
+                )
+                if x
+            ]
             if meta:
                 lines.append("  - " + " · ".join(meta))
             if f.get("detail"):
@@ -416,8 +429,11 @@ def _render_open_items(rec: Dict[str, Any]) -> str:
         lines += ["暂无。", ""]
     for o in sorted(open_items, key=lambda o: not o.get("blocking")):
         lines.append(f"- [{o['id']}] {o['question']}")
-        meta = [f"作用域：{_scope_text(o['scope'])}", KIND_TEXT.get(o["kind"], o["kind"]),
-                OWNER_TEXT.get(o["owner"], o["owner"])]
+        meta = [
+            f"作用域：{_scope_text(o['scope'])}",
+            KIND_TEXT.get(o["kind"], o["kind"]),
+            OWNER_TEXT.get(o["owner"], o["owner"]),
+        ]
         if o.get("blocking"):
             meta.append("卡开发")
         if o.get("created"):
@@ -478,6 +494,7 @@ def _guard_rendered_md(rec: Dict[str, Any]) -> None:
         raise ArchEngineError(
             f"{'、'.join(p.name for p in pending)} 里有手改内容（与 records.json 的渲染结果不一致）。"
             "这些 md 由工具从 .arch/records.json 生成，继续写入会覆盖手改部分。\n"
-            "JIT 指令：先运行 arch migrate-records 导入这些内容，再重试本命令；之后用 CLI / MCP 命令维护记录，不要手改 md。"
+            "JIT 指令：先运行 arch migrate-records 导入这些内容，再重试本命令；"
+            "之后用 CLI / MCP 命令维护记录，不要手改 md。"
             "（写入中断导致的过期 md 会在加载时自动修复，不会触发本错误。）"
         )

@@ -19,12 +19,22 @@ Depends on `common` and `graph` only; ops depend on it.
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from .common import (
-    GRAPH_FILE, ArchEngineError, _atomic_write, _load_config, _load_graph,
-    _shadow_commit, _write_graph,
+    GRAPH_FILE,
+    ArchEngineError,
+    _atomic_write,
+    _load_config,
+    _load_graph,
+    _shadow_commit,
+    _write_graph,
 )
 from .graph import (
-    _edge_from_members, _edge_kind, _edge_members, _get_node, _iter_all_nodes,
-    _merge_bidirectional_pairs, _resolve_container,
+    _edge_from_members,
+    _edge_kind,
+    _edge_members,
+    _get_node,
+    _iter_all_nodes,
+    _merge_bidirectional_pairs,
+    _resolve_container,
 )
 from .invariants import enforce
 
@@ -42,8 +52,7 @@ def _plain_edge(u: str, v: str, contract: str = "TBD", kind: str = "primary") ->
 def _covers(edges: List[Edge], u: str, v: str) -> bool:
     """An edge `u -> v` already exists, or a bidirectional link covers it."""
     return any(
-        (e["from"] == u and e["to"] == v)
-        or (e["from"] == v and e["to"] == u and _edge_kind(e) == "bidirectional")
+        (e["from"] == u and e["to"] == v) or (e["from"] == v and e["to"] == u and _edge_kind(e) == "bidirectional")
         for e in edges
     )
 
@@ -55,7 +64,7 @@ class Container:
         self.tx = tx
         self.raw = raw
         self.depth = depth
-        self.path = path            # super node ids from root down to this container
+        self.path = path  # super node ids from root down to this container
 
     # -- views ---------------------------------------------------------------
     @property
@@ -100,15 +109,12 @@ class Container:
     def find_link(self, u: str, v: str) -> List[Edge]:
         """Edges stored as `u -> v`, else a bidirectional link stored `v -> u`."""
         exact = [e for e in self.edges if e["from"] == u and e["to"] == v]
-        return exact or [
-            e for e in self.edges
-            if _edge_kind(e) == "bidirectional" and e["from"] == v and e["to"] == u
-        ]
+        return exact or [e for e in self.edges if _edge_kind(e) == "bidirectional" and e["from"] == v and e["to"] == u]
 
     def replace_edge(self, edge: Edge, new_edges: List[Edge]) -> None:
         """Swap one edge (by identity) for `new_edges`, keeping list position."""
         idx = next(i for i, e in enumerate(self.edges) if e is edge)
-        self.set_edges(self.edges[:idx] + new_edges + self.edges[idx + 1:])
+        self.set_edges(self.edges[:idx] + new_edges + self.edges[idx + 1 :])
 
     def retype_link(self, edge: Edge, contract: str, kind: str = "") -> str:
         """Set an edge's contract and (optionally) kind, members included.
@@ -131,7 +137,7 @@ class Container:
                     m["kind"] = new_kind
         if new_kind == "bidirectional":
             before = len(self.edges)
-            self.set_edges(self.edges)   # absorbs the pair's other edges
+            self.set_edges(self.edges)  # absorbs the pair's other edges
             return "merged" if len(self.edges) < before else ""
         if kind and self.split_by_direction(edge):
             return "split"
@@ -210,7 +216,12 @@ class Container:
         return True
 
     def wire_inserted(
-        self, node_id: str, after_node: str, before_node: str, contract: str, edge_kind: str,
+        self,
+        node_id: str,
+        after_node: str,
+        before_node: str,
+        contract: str,
+        edge_kind: str,
     ) -> None:
         """Connect a node placed after and/or before existing nodes.
 
@@ -223,13 +234,14 @@ class Container:
         """
         if node_id in (after_node, before_node):
             raise ArchEngineError(
-                f"节点 '{node_id}' 不能接在自己前后（会形成自环）。\n"
-                "JIT 指令：--after / --before 应指向其他已有节点。"
+                f"节点 '{node_id}' 不能接在自己前后（会形成自环）。\nJIT 指令：--after / --before 应指向其他已有节点。"
             )
         if after_node and after_node == before_node:
             raise ArchEngineError(
-                f"--after 与 --before 不能是同一个节点 '{after_node}'（会形成 {after_node} -> {node_id} -> {after_node} 的往返）。\n"
-                f"JIT 指令：挂成旁支只给 --after；需要双向交互时先只给 --after，再用 connect --kind bidirectional。"
+                f"--after 与 --before 不能是同一个节点 '{after_node}'"
+                f"（会形成 {after_node} -> {node_id} -> {after_node} 的往返）。\n"
+                f"JIT 指令：挂成旁支只给 --after；"
+                f"需要双向交互时先只给 --after，再用 connect --kind bidirectional。"
             )
         for ref in (after_node, before_node):
             if ref:
@@ -272,12 +284,16 @@ class Container:
                 k1 = edge_kind or ("primary" if mkind == "feedback" else mkind)
                 k2 = edge_kind or mkind
                 c = (m.get("contract", "") if inherit_contract else contract) or "TBD"
-                if forward:   # after-side -> X -> before-side
-                    parts = (((after_node, node_id), m["from"], node_id, k1),
-                             ((node_id, before_node), node_id, m["to"], k2))
-                else:         # a merged link's reverse flow: before-side -> X -> after-side
-                    parts = (((before_node, node_id), m["from"], node_id, k1),
-                             ((node_id, after_node), node_id, m["to"], k2))
+                if forward:  # after-side -> X -> before-side
+                    parts = (
+                        ((after_node, node_id), m["from"], node_id, k1),
+                        ((node_id, before_node), node_id, m["to"], k2),
+                    )
+                else:  # a merged link's reverse flow: before-side -> X -> after-side
+                    parts = (
+                        ((before_node, node_id), m["from"], node_id, k1),
+                        ((node_id, after_node), node_id, m["to"], k2),
+                    )
                 for pair, u, v, k in parts:
                     halves.setdefault(pair, {}).setdefault((u, v, k), _plain_edge(u, v, c, k))
         for (u, v), bucket in halves.items():
@@ -324,9 +340,9 @@ class Container:
         insert_at = min(i for i, n in enumerate(self.nodes) if n["id"] in member_set)
         remaining = [n for n in self.nodes if n["id"] not in member_set]
         self.set_nodes(remaining[:insert_at] + [super_node] + remaining[insert_at:])
-        self.set_edges([
-            e for e in self.edges if e["from"] not in member_set and e["to"] not in member_set
-        ] + folded_edges)
+        self.set_edges(
+            [e for e in self.edges if e["from"] not in member_set and e["to"] not in member_set] + folded_edges
+        )
 
         if not self.is_root:
             parent_ports: Dict[str, List[str]] = {}
@@ -340,8 +356,12 @@ class Container:
                 super_node["parent_ports"] = parent_ports
 
     def promote(
-        self, node_id: str, children: List[Node], inner_edges: List[Edge],
-        entry: List[str], exit_: List[str],
+        self,
+        node_id: str,
+        children: List[Node],
+        inner_edges: List[Edge],
+        entry: List[str],
+        exit_: List[str],
     ) -> Node:
         """Give a leaf node a body: it becomes a subsystem super node in place."""
         node = self.get(node_id, allow_super=False)
@@ -410,7 +430,7 @@ class Container:
                     m_inbound, inner_end = True, "to"
                 elif m["from"] in owner:
                     m_inbound, inner_end = False, "from"
-                elif m["to"] == super_id:       # attached while folded
+                elif m["to"] == super_id:  # attached while folded
                     m_inbound, inner_end = True, "to"
                 elif m["from"] == super_id:
                     m_inbound, inner_end = False, "from"
@@ -448,14 +468,15 @@ class Container:
             raise ArchEngineError(
                 f"超级节点 '{super_id}' 折叠期间新增了无法自动归位的连线：\n  - "
                 + "\n  - ".join(unresolved)
-                + "\nJIT 指令：向用户确认每条连线应接到哪个子节点，然后带上 attach={外部节点ID: 子节点ID} 重新调用 arch_unfold。"
+                + "\nJIT 指令：向用户确认每条连线应接到哪个子节点，"
+                + "然后带上 attach={外部节点ID: 子节点ID} 重新调用 arch_unfold。"
             )
 
         # 3. Apply.
         restored: List[Edge] = [dict(e) for e in sn["inner_edges"]]
         restored += [_edge_from_members(u, v, ms) for (u, v), ms in grouped.items()]
         idx = self.index(super_id)
-        self.set_nodes(self.nodes[:idx] + sn["children"] + self.nodes[idx + 1:])
+        self.set_nodes(self.nodes[:idx] + sn["children"] + self.nodes[idx + 1 :])
         self.set_edges([e for e in self.edges if super_id not in (e["from"], e["to"])] + restored)
         for e, new_members in rewrites:
             e["members"] = new_members
@@ -546,6 +567,7 @@ class GraphTx:
 
     def replace_node_refs(self, old_id: str, new_id: str) -> None:
         """Point every edge endpoint, provenance member and port at `new_id`."""
+
         def swap(x: str) -> str:
             return new_id if x == old_id else x
 

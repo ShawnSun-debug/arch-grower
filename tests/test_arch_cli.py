@@ -53,9 +53,7 @@ class EngineTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self._old_cwd = os.getcwd()
         self._prev_shadow = os.environ.get("ARCH_SHADOW")
-        os.environ["ARCH_SHADOW"] = (
-            "on" if self._testMethodName in self.shadow_tests else self.shadow
-        )
+        os.environ["ARCH_SHADOW"] = "on" if self._testMethodName in self.shadow_tests else self.shadow
         self._tmp = tempfile.TemporaryDirectory()
         os.chdir(self._tmp.name)
         arch_cli.op_init("test seed")
@@ -88,15 +86,12 @@ class WalkingSkeletonTest(EngineTestCase):
         self.collapse("core_transform")
         out = self.collapse("final_output")
         self.assertIn(
-            "[WALKING_SKELETON_READY] 检测到无空洞可运行主干: "
-            "entry_input -> core_transform -> final_output",
+            "[WALKING_SKELETON_READY] 检测到无空洞可运行主干: entry_input -> core_transform -> final_output",
             out,
         )
 
     def test_fog_branch_does_not_block_skeleton(self) -> None:
-        arch_cli.op_add_node(
-            "fog_backup", "云端备份", "later", status="fog", after_node="final_output"
-        )
+        arch_cli.op_add_node("fog_backup", "云端备份", "later", status="fog", after_node="final_output")
         for nid in ("entry_input", "core_transform", "final_output"):
             out = self.collapse(nid)
         self.assertIn("WALKING_SKELETON_READY", out)
@@ -115,9 +110,7 @@ class FocusOrderTest(EngineTestCase):
         # Insert a hole between entry and core; it is appended last in the node
         # list but sits upstream of core_transform in the graph.
         self.collapse("entry_input")
-        arch_cli.op_add_node(
-            "decoder", "? 解码", "tbd", after_node="entry_input", before_node="core_transform"
-        )
+        arch_cli.op_add_node("decoder", "? 解码", "tbd", after_node="entry_input", before_node="core_transform")
         out = arch_cli.op_focus()
         self.assertIn('"id": "decoder"', out.split('"focus_node"')[1].split("}")[0])
 
@@ -137,8 +130,13 @@ class FoldTest(EngineTestCase):
         for nid in ("entry_input", "core_transform", "final_output"):
             self.collapse(nid)
         arch_cli.op_add_node(
-            "decoder", "解码", "spec", status="solid",
-            after_node="entry_input", before_node="core_transform", contract="Frame",
+            "decoder",
+            "解码",
+            "spec",
+            status="solid",
+            after_node="entry_input",
+            before_node="core_transform",
+            contract="Frame",
         )
 
     def graph(self):
@@ -287,7 +285,7 @@ class FoldTest(EngineTestCase):
         arch_cli.op_add_node("logger", "日志", "spec", status="solid", after_node="proc")
         arch_cli.op_add_node("sink", "落盘", "spec", status="solid", after_node="logger")
         arch_cli.op_fold(["logger", "sink"], "obs", "观测", "spec")
-        arch_cli.op_unfold("proc")   # logger edge is routed to proc's only exit child
+        arch_cli.op_unfold("proc")  # logger edge is routed to proc's only exit child
         arch_cli.op_unfold("obs")
         edges = {(e["from"], e["to"]) for e in self.graph()["edges"]}
         self.assertIn(("core_transform", "logger"), edges)
@@ -303,15 +301,22 @@ class FoldTest(EngineTestCase):
     def test_folding_the_whole_trunk_keeps_the_skeleton(self) -> None:
         # Review finding: folding a finished trunk into one module dropped
         # WALKING_SKELETON_READY although nothing was undecided.
-        out = arch_cli.op_fold(
-            ["entry_input", "decoder", "core_transform", "final_output"], "all", "全部", "spec"
-        )
+        out = arch_cli.op_fold(["entry_input", "decoder", "core_transform", "final_output"], "all", "全部", "spec")
         self.assertIn("[WALKING_SKELETON_READY] 检测到无空洞可运行主干: all", out)
 
     def test_whole_trunk_with_a_hole_inside_is_not_a_skeleton(self) -> None:
         g = self.graph()
-        g["nodes"].append({"id": "gap", "label": "? 缺口", "status": "hole", "type": "port",
-                           "spec": "", "file_path": "", "last_tag": ""})
+        g["nodes"].append(
+            {
+                "id": "gap",
+                "label": "? 缺口",
+                "status": "hole",
+                "type": "port",
+                "spec": "",
+                "file_path": "",
+                "last_tag": "",
+            }
+        )
         g["edges"].append({"from": "final_output", "to": "gap", "contract": "TBD"})
         arch_cli._save_graph(g)
         arch_cli.op_fold(["entry_input", "decoder", "core_transform", "final_output"], "all", "全部", "spec")
@@ -319,8 +324,8 @@ class FoldTest(EngineTestCase):
 
     def _custom_graph(self, solids, holes, edges) -> None:
         def mk(i, st):
-            return {"id": i, "label": i, "status": st, "type": "port",
-                    "spec": "", "file_path": "", "last_tag": ""}
+            return {"id": i, "label": i, "status": st, "type": "port", "spec": "", "file_path": "", "last_tag": ""}
+
         g = self.graph()
         g["nodes"] = [mk(i, "solid") for i in solids] + [mk(i, "hole") for i in holes]
         g["edges"] = [{"from": u, "to": v, "contract": "c"} for u, v in edges]
@@ -330,7 +335,8 @@ class FoldTest(EngineTestCase):
         # Review finding: s -> c enters the module at c, but only a -> t leaves
         # it and there is no path c -> a inside, so nothing is runnable.
         self._custom_graph(
-            ["s", "a", "c", "t"], ["h1", "h2"],
+            ["s", "a", "c", "t"],
+            ["h1", "h2"],
             [("s", "c"), ("h1", "a"), ("a", "c"), ("a", "t"), ("c", "h2")],
         )
         self.assertIsNone(arch_cli._find_walking_skeleton(self.graph()))
@@ -415,8 +421,9 @@ class ExportUiTest(EngineTestCase):
 
     def embedded(self, page: str) -> dict:
         start = page.index('<script id="arch-data" type="application/json">') + len(
-            '<script id="arch-data" type="application/json">')
-        return json.loads(page[start:page.index("</script>", start)])
+            '<script id="arch-data" type="application/json">'
+        )
+        return json.loads(page[start : page.index("</script>", start)])
 
     def test_dashboard_is_self_contained(self) -> None:
         page = self.export()
@@ -445,7 +452,7 @@ class ExportUiTest(EngineTestCase):
         # by the browser's "search for text" drop action instead of panning.
         page = self.export()
         start = page.index("#viewport {")
-        rule = page[start:page.index("}", start)]
+        rule = page[start : page.index("}", start)]
         self.assertIn("user-select: none", rule)
 
 
@@ -474,8 +481,7 @@ class NodeStateTest(EngineTestCase):
         arch_cli._save_graph(g)
         self.assertEqual(arch_cli._node_state(_node("entry_input"))["impl"], "built")
         state = arch_cli._node_state(_node("core_transform"))
-        self.assertEqual(state, {"impl": "planned", "verify": {"level": "none", "date": ""},
-                                 "refs": [], "files": []})
+        self.assertEqual(state, {"impl": "planned", "verify": {"level": "none", "date": ""}, "refs": [], "files": []})
         out = arch_cli.op_focus("core_transform")
         self.assertIn('"impl": "planned"', out)
         # 默认值（verify.level == "none"）是噪音，不再出现在切片里；内存状态上面已断言。
@@ -484,8 +490,12 @@ class NodeStateTest(EngineTestCase):
     def test_set_node_state_records_every_field(self) -> None:
         self.collapse("entry_input")
         out = arch_cli.op_set_node_state(
-            "entry_input", impl="built", verify="device", verify_date="2026-11-01",
-            refs=["docs/protocol.md#6"], add_refs=["analysis/x/case.json#key"],
+            "entry_input",
+            impl="built",
+            verify="device",
+            verify_date="2026-11-01",
+            refs=["docs/protocol.md#6"],
+            add_refs=["analysis/x/case.json#key"],
             file_paths=["src/ble.py", "src/ble_queue.py"],
         )
         self.assertIn("已实现 · 真机实测 2026-11-01", out)
@@ -551,8 +561,7 @@ class NodeStateTest(EngineTestCase):
         arch_cli.op_set_node_state("entry_input", impl="built", verify="api", refs=["docs/a.md#1"])
         arch_cli.op_reset_node("entry_input", "接口不稳定")
         state = arch_cli._node_state(_node("entry_input"))
-        self.assertEqual((state["impl"], state["verify"]["level"], state["refs"]),
-                         ("planned", "none", ["docs/a.md#1"]))
+        self.assertEqual((state["impl"], state["verify"]["level"], state["refs"]), ("planned", "none", ["docs/a.md#1"]))
 
     def test_dashboard_shows_progress(self) -> None:
         self.collapse("entry_input")
@@ -577,8 +586,14 @@ class OpenItemsTest(EngineTestCase):
         item = _records()["open_items"][0]
         self.assertEqual(
             {k: item[k] for k in ("id", "scope", "kind", "owner", "blocking", "status")},
-            {"id": "OI-01", "scope": ["entry_input"], "kind": "device_test", "owner": "user",
-             "blocking": True, "status": "open"},
+            {
+                "id": "OI-01",
+                "scope": ["entry_input"],
+                "kind": "device_test",
+                "owner": "user",
+                "blocking": True,
+                "status": "open",
+            },
         )
         self.assertIn("OI-02", arch_cli.op_open_list(owner="agent"))
         self.assertNotIn("OI-02", arch_cli.op_open_list(blocking_only=True))
@@ -587,8 +602,9 @@ class OpenItemsTest(EngineTestCase):
         out = arch_cli.op_open_resolve("OI-01", "实测 1.2 Mbps", constraint="单路 16k PCM 足够")
         self.assertIn("沉淀为事实", out)
         fact = _records()["facts"][-1]
-        self.assertEqual((fact["scope"], fact["source"], fact["text"]),
-                         (["entry_input"], "待办项 OI-01", "实测 1.2 Mbps"))
+        self.assertEqual(
+            (fact["scope"], fact["source"], fact["text"]), (["entry_input"], "待办项 OI-01", "实测 1.2 Mbps")
+        )
         self.assertNotIn("OI-01", arch_cli.op_open_list())
         self.assertIn("已解决", arch_cli.op_open_list(include_resolved=True))
         with self.assertRaisesRegex(arch_cli.ArchEngineError, "已在"):
@@ -618,8 +634,10 @@ class FactsTest(EngineTestCase):
     def test_scope_source_and_date_are_stored(self) -> None:
         arch_cli.op_verify("MTU 185", "分片 ≤ 180", scope="entry_input", source="analysis/mtu/case.json#mtu")
         fact = _records()["facts"][0]
-        self.assertEqual((fact["id"], fact["scope"], fact["source"], fact["date"]),
-                         ("GT-01", ["entry_input"], "analysis/mtu/case.json#mtu", arch_cli._today()))
+        self.assertEqual(
+            (fact["id"], fact["scope"], fact["source"], fact["date"]),
+            ("GT-01", ["entry_input"], "analysis/mtu/case.json#mtu", arch_cli._today()),
+        )
         md = Path(".arch/ground_truth.md").read_text(encoding="utf-8")
         self.assertTrue(md.startswith(arch_cli.GENERATED_MARKER))
         self.assertIn("## 作用域 · entry_input", md)
@@ -685,8 +703,9 @@ class FactsTest(EngineTestCase):
         self.assertIn("手写约束", gt.read_text(encoding="utf-8"))
         arch_cli.op_migrate_records()
         self.assertEqual([f["constraint"] for f in _records()["facts"]], ["b"])
-        self.assertEqual([lg["text"] for lg in _records()["legacy"]],
-                         ["- [GT-02] 手写事实 -> 架构约束：手写约束"])  # kept verbatim for the agent
+        self.assertEqual(
+            [lg["text"] for lg in _records()["legacy"]], ["- [GT-02] 手写事实 -> 架构约束：手写约束"]
+        )  # kept verbatim for the agent
         arch_cli.op_verify("c", "d")  # unblocked
         self.assertIn("记录已是最新", arch_cli.op_migrate_records())
 
@@ -696,8 +715,9 @@ class FocusSliceTest(EngineTestCase):
         super().setUp()
         for nid in ("entry_input", "core_transform", "final_output"):
             self.collapse(nid)
-        arch_cli.op_add_node("decoder", "解码", "spec", status="solid",
-                             after_node="entry_input", before_node="core_transform")
+        arch_cli.op_add_node(
+            "decoder", "解码", "spec", status="solid", after_node="entry_input", before_node="core_transform"
+        )
         # entry_input -> decoder -> core_transform -> final_output
         arch_cli.op_verify("全局事实", "全局约束")
         arch_cli.op_verify("输入事实", "输入约束", scope="entry_input")
@@ -724,9 +744,9 @@ class FocusSliceTest(EngineTestCase):
     def test_focus_on_a_module_includes_its_children(self) -> None:
         arch_cli.op_fold(["decoder", "core_transform"], "proc", "处理", "spec")
         out = arch_cli.op_focus("proc")
-        self.assertIn("解码约束", out)        # scoped to a folded child
-        self.assertIn("输入约束", out)        # neighbour
-        self.assertIn("输出约束", out)        # neighbour
+        self.assertIn("解码约束", out)  # scoped to a folded child
+        self.assertIn("输入约束", out)  # neighbour
+        self.assertIn("输出约束", out)  # neighbour
 
     def test_export_task_carries_only_the_target(self) -> None:
         task = json.loads(arch_cli.op_export_task("entry_input"))
@@ -777,9 +797,9 @@ class RefSectionTest(EngineTestCase):
     def test_section_matching(self) -> None:
         section = arch_cli._extract_md_section(PROTOCOL_MD, "6")
         self.assertTrue(section.startswith("## 6. 帧格式"))
-        self.assertIn("magic 0xA5", section)       # subsections belong to the section
-        self.assertIn("## 不是标题", section)       # code fences are not headings
-        self.assertNotIn("不该出现", section)        # 60 is not 6
+        self.assertIn("magic 0xA5", section)  # subsections belong to the section
+        self.assertIn("## 不是标题", section)  # code fences are not headings
+        self.assertNotIn("不该出现", section)  # 60 is not 6
         self.assertEqual(arch_cli._extract_md_section(PROTOCOL_MD, "6.1"), "### 6.1 帧头\nmagic 0xA5")
         self.assertTrue(arch_cli._extract_md_section(PROTOCOL_MD, "§7").startswith("## 7 Error Codes"))
         self.assertTrue(arch_cli._extract_md_section(PROTOCOL_MD, "7-error-codes").startswith("## 7"))
@@ -787,10 +807,17 @@ class RefSectionTest(EngineTestCase):
         self.assertIsNone(arch_cli._extract_md_section(PROTOCOL_MD, "9"))
 
     def test_export_task_inlines_referenced_sections(self) -> None:
-        arch_cli.op_set_node_state("entry_input", refs=[
-            "docs/protocol.md#6", "docs/small.md", "analysis/case.json#mtu.android",
-            "docs/protocol.md#99", "docs/missing.md#1", "src/main.c",
-        ])
+        arch_cli.op_set_node_state(
+            "entry_input",
+            refs=[
+                "docs/protocol.md#6",
+                "docs/small.md",
+                "analysis/case.json#mtu.android",
+                "docs/protocol.md#99",
+                "docs/missing.md#1",
+                "src/main.c",
+            ],
+        )
         refs = {r["ref"]: r for r in json.loads(arch_cli.op_export_task("entry_input"))["ref_sections"]}
         self.assertIn("帧头 4 字节", refs["docs/protocol.md#6"]["content"])
         self.assertNotIn("概述正文", refs["docs/protocol.md#6"]["content"])
@@ -851,8 +878,11 @@ EXPECTED_CHUNKS = [
     ("ground_truth.md", "", "- [GT-03] 用户授权按已确认架构开发，不再逐项确认。"),
     ("ground_truth.md", "", "- [GT-05] 原生“小雷小雷”连续交互复用本机Agent对话。"),
     ("ground_truth.md", "## 实现状态", "| 模块 | 状态 |\n| --- | --- |\n| ble | 已实现，未实测 |"),
-    ("ground_truth.md", "## 调查记录 / ### 2026-10 延迟",
-     "先试了 A，指标 X=3.2，\n\n又试了 B，指标 X=2.9。\n```text\n- 不是条目\n# 也不是标题\n```"),
+    (
+        "ground_truth.md",
+        "## 调查记录 / ### 2026-10 延迟",
+        "先试了 A，指标 X=3.2，\n\n又试了 B，指标 X=2.9。\n```text\n- 不是条目\n# 也不是标题\n```",
+    ),
     ("ground_truth.md", "## 调查记录 / ### 2026-10 延迟", "1. 结论：选 B"),
     ("ground_truth.md", "", "## 空标题"),
     ("graveyard.md", "", "- ❌ [节点 core_transform / 本地 Tesseract / OCR] 废弃原因：识别率不足 70%"),
@@ -885,10 +915,12 @@ class MigrationTest(EngineTestCase):
         arch_cli.op_verify("新事实", "新约束")
         self.assertIn("新约束", Path(".arch/ground_truth.md").read_text(encoding="utf-8"))
         self.assertFalse(Path(".arch/records.json").exists())
-        for call in (lambda: arch_cli.op_open_add("q", "research", "user"),
-                     lambda: arch_cli.op_facts(),
-                     lambda: arch_cli.op_graveyard_add("entry_input", "s", "r"),
-                     lambda: arch_cli.op_verify("x", "y", scope="entry_input")):
+        for call in (
+            lambda: arch_cli.op_open_add("q", "research", "user"),
+            lambda: arch_cli.op_facts(),
+            lambda: arch_cli.op_graveyard_add("entry_input", "s", "r"),
+            lambda: arch_cli.op_verify("x", "y", scope="entry_input"),
+        ):
             with self.assertRaisesRegex(arch_cli.ArchEngineError, "migrate-records"):
                 call()
         self.assertIn("RECORDS_NOT_MIGRATED", arch_cli.op_status())
@@ -896,7 +928,7 @@ class MigrationTest(EngineTestCase):
     def test_everything_becomes_small_legacy_chunks(self) -> None:
         out = arch_cli.op_migrate_records()
         self.assertIn("原文切为 11 条待处理记录", out)
-        self.assertIn("legacy resolve --id LG-xx", out)       # the guide comes with the result
+        self.assertIn("legacy resolve --id LG-xx", out)  # the guide comes with the result
         self.assertIn("--supersedes", out)
         rec = _records()
         self.assertEqual((rec["facts"], rec["graveyard"]), ([], []))  # nothing is interpreted
@@ -946,7 +978,7 @@ class MigrationTest(EngineTestCase):
         arch_cli.op_migrate_records()
         self.assertIn("[LEGACY_RECORDS] 还有 11 条", arch_cli.op_status())
         self.assertIn("[LEGACY_RECORDS] 还有 11 条", arch_cli.op_focus())
-        shown = arch_cli.op_legacy("show")                      # next open chunk
+        shown = arch_cli.op_legacy("show")  # next open chunk
         self.assertIn("[LG-01] 来自 ground_truth.md", shown)
         self.assertIn("日志走 RTT", shown)
         self.assertIn("legacy resolve --id LG-01", shown)
@@ -959,8 +991,8 @@ class MigrationTest(EngineTestCase):
         arch_cli.op_legacy("resolve", "LG-09", "拆为 GY-01")
 
         gt = Path(".arch/ground_truth.md").read_text(encoding="utf-8")
-        self.assertIn("又试了 B", gt)                            # pending text stays visible
-        self.assertNotIn("- [GT-01] (已验证)", gt)                # handled chunk leaves the md
+        self.assertIn("又试了 B", gt)  # pending text stays visible
+        self.assertNotIn("- [GT-01] (已验证)", gt)  # handled chunk leaves the md
         self.assertIn("- [GT-01] 板子只有 2 路 UART -> 架构约束：日志走 RTT", gt)
         self.assertIn("(已验证) 板子只有 2 路 UART", Path(".arch/records.json").read_text(encoding="utf-8"))
         self.assertIn("识别率不足", arch_cli.op_focus("core_transform"))
@@ -976,7 +1008,7 @@ class MigrationTest(EngineTestCase):
     def test_after_migration_focus_slices(self) -> None:
         arch_cli.op_migrate_records()
         out = arch_cli.op_focus("final_output")
-        self.assertNotIn("又试了 B", out)                # migrated text is no longer concatenated
+        self.assertNotIn("又试了 B", out)  # migrated text is no longer concatenated
         self.assertNotIn("日志走 RTT", out)
         self.assertNotIn("RECORDS_NOT_MIGRATED", out)
         self.assertIn("[LEGACY_RECORDS]", out)
@@ -1001,6 +1033,7 @@ class GraveyardAddTest(EngineTestCase):
 
 class ForkKeepsRecordsTest(EngineTestCase):
     shadow = "on"
+
     def test_records_survive_fork(self) -> None:
         self.collapse("entry_input")
         arch_cli.op_verify("事实", "约束", scope="entry_input")
@@ -1018,15 +1051,17 @@ class ForkKeepsRecordsTest(EngineTestCase):
         Path("src").mkdir()
         Path("src/impl.py").write_text("v1", encoding="utf-8")
         arch_cli.op_add_node(
-            "impl", "impl", "spec", status="solid",
-            after_node="entry_input", before_node="final_output",
+            "impl",
+            "impl",
+            "spec",
+            status="solid",
+            after_node="entry_input",
+            before_node="final_output",
         )
         arch_cli.op_commit_node("impl", "src/impl.py")
         Path("src/impl.py").write_text("v2", encoding="utf-8")
         arch_cli.op_commit_node("impl", "src/impl.py")
-        first = sorted(
-            t for t in _run_shadow_git(["tag"]).stdout.split() if t.startswith("node-impl-")
-        )[0]
+        first = sorted(t for t in _run_shadow_git(["tag"]).stdout.split() if t.startswith("node-impl-"))[0]
 
         out = arch_cli.op_fork(first)
 
@@ -1040,13 +1075,24 @@ class ForkKeepsRecordsTest(EngineTestCase):
 class McpToolsTest(EngineTestCase):
     def test_new_tools_are_listed_and_dispatch(self) -> None:
         names = {t["name"] for t in arch_mcp.TOOLS}
-        for name in ("arch_set_node_state", "arch_open", "arch_facts", "arch_status", "arch_graveyard_add",
-                     "arch_migrate_records", "arch_rescope", "arch_legacy", "arch_config"):
+        for name in (
+            "arch_set_node_state",
+            "arch_open",
+            "arch_facts",
+            "arch_status",
+            "arch_graveyard_add",
+            "arch_migrate_records",
+            "arch_rescope",
+            "arch_legacy",
+            "arch_config",
+        ):
             self.assertIn(name, names)
         arch_mcp._dispatch_tool("arch_set_node_state", {"node_id": "entry_input", "impl": "building"})
         self.assertEqual(_node("entry_input")["impl"], "building")
-        arch_mcp._dispatch_tool("arch_open", {"action": "add", "question": "q", "kind": "research",
-                                             "owner": "agent", "scope": ["entry_input"]})
+        arch_mcp._dispatch_tool(
+            "arch_open",
+            {"action": "add", "question": "q", "kind": "research", "owner": "agent", "scope": ["entry_input"]},
+        )
         self.assertIn("OI-01", arch_mcp._dispatch_tool("arch_open", {"action": "list", "node_id": "entry_input"}))
         arch_mcp._dispatch_tool("arch_verify", {"fact": "f", "constraint": "c", "scope": ["entry_input"]})
         self.assertIn("f -> 架构约束：c", arch_mcp._dispatch_tool("arch_facts", {"node_id": "entry_input"}))
@@ -1102,7 +1148,9 @@ class MultiTopologyTest(EngineTestCase):
         for nid in ("entry_input", "core_transform", "final_output"):
             self.collapse(nid)
         out = arch_cli.op_connect("final_output", "entry_input", "审批回流", kind="feedback")
-        self.assertIn("[WALKING_SKELETON_READY] 检测到无空洞可运行主干: entry_input -> core_transform -> final_output", out)
+        self.assertIn(
+            "[WALKING_SKELETON_READY] 检测到无空洞可运行主干: entry_input -> core_transform -> final_output", out
+        )
         arch_cli.op_disconnect("final_output", "entry_input")
         edges = {(e["from"], e["to"]) for e in arch_cli._load_graph()["edges"]}
         self.assertNotIn(("final_output", "entry_input"), edges)
@@ -1140,8 +1188,7 @@ class MultiTopologyTest(EngineTestCase):
         arch_cli.op_connect("final_output", "entry_input", "审批回流", kind="feedback")
         out = arch_cli.op_deactivate_node("final_output", "本轮先不做最终输出")
         bypass = next(
-            e for e in arch_cli._load_graph()["edges"]
-            if e["from"] == "core_transform" and e["to"] == "entry_input"
+            e for e in arch_cli._load_graph()["edges"] if e["from"] == "core_transform" and e["to"] == "entry_input"
         )
         self.assertEqual(bypass.get("kind"), "feedback")
         self.assertIn(
@@ -1176,6 +1223,7 @@ class MultiTopologyTest(EngineTestCase):
         )
         # The slot is the next hole to settle.
         from arch_engine.graph import _next_focus_hole
+
         self.assertEqual(_next_focus_hole(graph), "core_hub_slot")
 
     def test_folding_feedback_arc_and_whole_ring_preserves_readiness(self) -> None:
@@ -1283,15 +1331,27 @@ class SubsystemSuperNodeTest(EngineTestCase):
         for nid in ("entry_input", "core_transform", "final_output"):
             self.collapse(nid)
         arch_cli.op_add_node(
-            "pre", "前置校验", "spec", status="solid",
-            after_node="entry_input", before_node="core_transform",
+            "pre",
+            "前置校验",
+            "spec",
+            status="solid",
+            after_node="entry_input",
+            before_node="core_transform",
         )
-        arch_cli.op_add_node("sp1", "通道1", "spec", status="solid", after_node="core_transform", edge_kind="bidirectional")
-        arch_cli.op_add_node("sp2", "通道2", "spec", status="solid", after_node="core_transform", edge_kind="bidirectional")
+        arch_cli.op_add_node(
+            "sp1", "通道1", "spec", status="solid", after_node="core_transform", edge_kind="bidirectional"
+        )
+        arch_cli.op_add_node(
+            "sp2", "通道2", "spec", status="solid", after_node="core_transform", edge_kind="bidirectional"
+        )
         arch_cli.op_collapse("core_transform", "中枢", "spec", role="hub")
 
         arch_cli.op_fold(
-            ["core_transform", "sp1", "sp2"], "router", "星形路由", "spec", topology="star",
+            ["core_transform", "sp1", "sp2"],
+            "router",
+            "星形路由",
+            "spec",
+            topology="star",
         )
         # Complete pipeline through folded star subsystem stays ready.
         self.assertEqual(
@@ -1309,8 +1369,12 @@ class SubsystemSuperNodeTest(EngineTestCase):
         for nid in ("entry_input", "core_transform", "final_output"):
             self.collapse(nid)
         arch_cli.op_add_node(
-            "decoder", "解码", "spec", status="solid",
-            after_node="entry_input", before_node="core_transform",
+            "decoder",
+            "解码",
+            "spec",
+            status="solid",
+            after_node="entry_input",
+            before_node="core_transform",
         )
         arch_cli.op_fold(["entry_input", "decoder"], "front", "前端", "spec")
         self.assertEqual(
@@ -1322,8 +1386,7 @@ class SubsystemSuperNodeTest(EngineTestCase):
         self.assertEqual(arch_cli._find_walking_skeleton(arch_cli._load_graph()), ["front"])
         arch_cli.op_unfold("front")
         restored = next(
-            e for e in arch_cli._load_graph()["edges"]
-            if e["from"] == "decoder" and e["to"] == "core_transform"
+            e for e in arch_cli._load_graph()["edges"] if e["from"] == "decoder" and e["to"] == "core_transform"
         )
         self.assertEqual(restored.get("kind"), "feedback")
         self.assertEqual(restored.get("contract"), "反馈流")
@@ -1337,8 +1400,7 @@ class SubsystemSuperNodeTest(EngineTestCase):
         )
         arch_cli.op_unfold("front2")
         restored2 = next(
-            e for e in arch_cli._load_graph()["edges"]
-            if e["from"] == "decoder" and e["to"] == "core_transform"
+            e for e in arch_cli._load_graph()["edges"] if e["from"] == "decoder" and e["to"] == "core_transform"
         )
         self.assertNotIn("kind", restored2)
 
@@ -1353,7 +1415,10 @@ class SubsystemSuperNodeTest(EngineTestCase):
             arch_cli.op_collapse(cid, cid, "spec", scope="core_transform")
 
         arch_cli.op_fold(
-            ["core_transform_in", "core_transform_core"], "front", "前段", "spec",
+            ["core_transform_in", "core_transform_core"],
+            "front",
+            "前段",
+            "spec",
             scope="core_transform",
         )
         sub = arch_cli._find_any_node(arch_cli._load_graph(), "core_transform")
@@ -1367,7 +1432,10 @@ class SubsystemSuperNodeTest(EngineTestCase):
 
         # Re-fold inside subsystem, then unfold outer subsystem: parent edge must target `front`.
         arch_cli.op_fold(
-            ["core_transform_in", "core_transform_core"], "front", "前段", "spec",
+            ["core_transform_in", "core_transform_core"],
+            "front",
+            "前段",
+            "spec",
             scope="core_transform",
         )
         arch_cli.op_unfold("core_transform")
@@ -1393,7 +1461,10 @@ class SubsystemSuperNodeTest(EngineTestCase):
             arch_cli.op_collapse(cid, cid, "spec", scope="core_transform")
 
         arch_cli.op_fold(
-            ["core_transform_act", "core_transform_perceive"], "wrap", "回流入口", "spec",
+            ["core_transform_act", "core_transform_perceive"],
+            "wrap",
+            "回流入口",
+            "spec",
             scope="core_transform",
         )
         arch_cli.op_unfold("wrap", scope="core_transform")
@@ -1422,6 +1493,7 @@ class SubsystemSuperNodeTest(EngineTestCase):
 
 class PresetAndBootstrapTest(EngineTestCase):
     shadow = "on"
+
     def test_preset_enforces_max_depth_and_feedback_and_survives_fork(self) -> None:
         arch_cli.op_init("lean tool", preset="lean")
         cfg = arch_cli._load_config()
@@ -1471,6 +1543,7 @@ class PresetAndBootstrapTest(EngineTestCase):
         self.assertIn("shadow.git/", Path(".arch/.gitignore").read_text(encoding="utf-8"))
 
         from arch_engine.common import _run_shadow_git
+
         tracked = set(_run_shadow_git(["ls-files"]).stdout.splitlines())
         self.assertIn(".arch/graph.json", tracked)
         self.assertIn(".arch/config.json", tracked)
@@ -1513,7 +1586,7 @@ class ReviewRegressionTest(EngineTestCase):
 
     def test_config_keeps_legacy_global_fact_limit(self) -> None:
         arch_cli.op_config(global_fact_limit=5000)
-        Path(".arch/config.json").unlink()   # project from before config.json existed
+        Path(".arch/config.json").unlink()  # project from before config.json existed
         arch_cli.op_config(max_depth=3)
         self.assertEqual(_records()["settings"]["global_fact_char_limit"], 5000)
         self.assertEqual(arch_cli._load_config()["global_fact_char_limit"], 5000)
@@ -1555,11 +1628,16 @@ class ReviewRegressionTest(EngineTestCase):
         self.assertIn("core_transform_slot", out)
         graph = arch_cli._load_graph()
         edges = {(e["from"], e["to"]) for e in graph["edges"]}
-        self.assertEqual(edges, {
-            ("entry_input", "core_transform_slot"), ("src_b", "core_transform_slot"),
-            ("src_c", "core_transform_slot"), ("core_transform_slot", "final_output"),
-            ("core_transform_slot", "tail"),
-        })
+        self.assertEqual(
+            edges,
+            {
+                ("entry_input", "core_transform_slot"),
+                ("src_b", "core_transform_slot"),
+                ("src_c", "core_transform_slot"),
+                ("core_transform_slot", "final_output"),
+                ("core_transform_slot", "tail"),
+            },
+        )
         # Fold provenance follows the slot, so unfolding restores the edge onto it.
         self.assertNotIn('"core_transform"', json.dumps(graph["edges"]))
         arch_cli.op_unfold("tail")
@@ -1574,6 +1652,7 @@ class ReviewRegressionTest(EngineTestCase):
 
     def test_fork_with_legacy_tracked_dashboard(self) -> None:
         from arch_engine.common import _run_shadow_git
+
         arch_cli.op_export_ui()
         # Pre-whitelist snapshots staged the whole .arch/ dir, dashboard included.
         _run_shadow_git(["add", "-f", ".arch/dashboard.html"])
@@ -1613,6 +1692,7 @@ class ReviewRegressionTest(EngineTestCase):
 
     def test_cycle_guard_sees_long_loop_behind_short_feedback(self) -> None:
         from arch_engine.graph import _container_warnings
+
         arch_cli.op_init("Ring", topology="ring")
         for i in range(4):
             arch_cli.op_add_node(f"step{i}", f"s{i}", "spec", status="solid")
@@ -1687,6 +1767,7 @@ class RingMainLoopTest(EngineTestCase):
 
     def test_retry_loop_is_not_the_main_loop(self) -> None:
         from arch_engine.graph import _find_walking_skeleton
+
         self._ring_with_retry()
         self.assertIsNone(_find_walking_skeleton(arch_cli._load_graph()))
         out = self.collapse("perceive")
@@ -1694,6 +1775,7 @@ class RingMainLoopTest(EngineTestCase):
 
     def test_retry_loop_without_entry_role_uses_largest_loop(self) -> None:
         from arch_engine.graph import _find_walking_skeleton
+
         self._ring_with_retry()
         graph = arch_cli._load_graph()
         for n in graph["nodes"]:
@@ -1713,12 +1795,13 @@ class ModeTest(EngineTestCase):
 
     def test_new_project_is_basic_and_gates_advanced_commands(self) -> None:
         from arch_engine.common import _require_command
+
         self.assertEqual(arch_cli._load_config()["mode"], "basic")
         self.assertIn("mode=basic", arch_cli.op_status())
         with self.assertRaises(arch_cli.ArchEngineError) as ctx:
             _require_command("promote")
         self.assertIn("ADVANCED_MODE_REQUIRED", str(ctx.exception))
-        _require_command("collapse")   # basic commands pass
+        _require_command("collapse")  # basic commands pass
         _require_command("set-node-state")
         out = arch_cli.op_config(mode="advanced")
         self.assertIn("mode = advanced", out)
@@ -1739,7 +1822,7 @@ class ModeTest(EngineTestCase):
         out = arch_cli.op_config(preset="agent")
         self.assertIn("已自动切换", out)
         self.assertEqual(arch_cli._load_config()["mode"], "advanced")
-        arch_cli.op_config(preset="lean")   # switching preset keeps the mode
+        arch_cli.op_config(preset="lean")  # switching preset keeps the mode
         self.assertEqual(arch_cli._load_config()["mode"], "advanced")
         arch_cli.op_config(mode="basic")
         self.assertEqual(arch_cli._load_config()["mode"], "basic")
@@ -1772,7 +1855,9 @@ class ModeTest(EngineTestCase):
         self.assertIn("arch_set_node_state", names)
         self.assertEqual(len(arch_mcp._tools_for_mode("advanced")), len(arch_mcp.TOOLS))
         self.assertTrue(all("scope" not in t["inputSchema"].get("properties", {}) for t in basic))
-        self.assertIn("scope", next(t for t in arch_mcp.TOOLS if t["name"] == "arch_focus")["inputSchema"]["properties"])
+        self.assertIn(
+            "scope", next(t for t in arch_mcp.TOOLS if t["name"] == "arch_focus")["inputSchema"]["properties"]
+        )
         with self.assertRaises(arch_cli.ArchEngineError):
             arch_mcp._dispatch_tool("arch_graveyard_add", {"node_id": "entry_input", "scheme": "s", "reason": "r"})
         arch_mcp._dispatch_tool("arch_config", {"mode": "advanced"})
@@ -1840,16 +1925,21 @@ class BidirectionalMergeTest(EngineTestCase):
         [link] = self.pair("core_transform", "final_output")
         self.assertEqual(link["kind"], "bidirectional")
         flows = {(m["from"], m["to"], m.get("kind", "primary")) for m in link["members"]}
-        self.assertEqual(flows, {
-            ("core_transform", "final_output", "primary"),
-            ("final_output", "core_transform", "bidirectional"),
-        })
+        self.assertEqual(
+            flows,
+            {
+                ("core_transform", "final_output", "primary"),
+                ("final_output", "core_transform", "bidirectional"),
+            },
+        )
 
     def test_connect_anything_onto_bidirectional_is_rejected(self) -> None:
         arch_cli.op_set_edge_contract("entry_input", "core_transform", "rpc", kind="bidirectional")
-        for a, b, k in (("core_transform", "entry_input", "primary"),
-                        ("core_transform", "entry_input", "bidirectional"),
-                        ("entry_input", "core_transform", "feedback")):
+        for a, b, k in (
+            ("core_transform", "entry_input", "primary"),
+            ("core_transform", "entry_input", "bidirectional"),
+            ("entry_input", "core_transform", "feedback"),
+        ):
             with self.assertRaises(arch_cli.ArchEngineError):
                 arch_cli.op_connect(a, b, kind=k)
 
@@ -1869,8 +1959,9 @@ class BidirectionalMergeTest(EngineTestCase):
         # Before the merge rule, splitting a pair holding `a -> b` and `a <-> b`
         # kept only one of them (bucketed by endpoints) and silently lost a kind.
         arch_cli.op_connect("final_output", "core_transform", "sync", kind="bidirectional")
-        arch_cli.op_add_node("proxy", "Proxy", "spec", status="solid",
-                             after_node="core_transform", before_node="final_output")
+        arch_cli.op_add_node(
+            "proxy", "Proxy", "spec", status="solid", after_node="core_transform", before_node="final_output"
+        )
         g = arch_cli._load_graph()
         for a, b in (("core_transform", "proxy"), ("proxy", "final_output")):
             [half] = self.pair(a, b, g["edges"])
@@ -1894,16 +1985,14 @@ class BidirectionalMergeTest(EngineTestCase):
         arch_cli.op_connect("entry_input", "mon", "probe", kind="bidirectional")
         arch_cli.op_connect("mon", "core_transform", "tune")
         before = sorted(
-            (e["from"], e["to"], e.get("kind", "primary"), e["contract"])
-            for e in arch_cli._load_graph()["edges"]
+            (e["from"], e["to"], e.get("kind", "primary"), e["contract"]) for e in arch_cli._load_graph()["edges"]
         )
         arch_cli.op_fold(["entry_input", "core_transform"], "front", "前端", "spec")
         [link] = self.pair("mon", "front")
         self.assertEqual(link["kind"], "bidirectional")
         arch_cli.op_unfold("front")
         after = sorted(
-            (e["from"], e["to"], e.get("kind", "primary"), e["contract"])
-            for e in arch_cli._load_graph()["edges"]
+            (e["from"], e["to"], e.get("kind", "primary"), e["contract"]) for e in arch_cli._load_graph()["edges"]
         )
         self.assertEqual(after, before)
 
@@ -1913,8 +2002,7 @@ class McpProtocolTest(unittest.TestCase):
 
     def _serve(self, lines: str) -> list:
         out = io.StringIO()
-        with mock.patch.object(sys, "stdin", io.StringIO(lines)), \
-                mock.patch.object(sys, "stdout", out):
+        with mock.patch.object(sys, "stdin", io.StringIO(lines)), mock.patch.object(sys, "stdout", out):
             arch_mcp.serve_stdio()
         return [json.loads(raw) for raw in out.getvalue().splitlines() if raw.strip()]
 
@@ -1924,9 +2012,7 @@ class McpProtocolTest(unittest.TestCase):
         self.assertEqual(resp["result"], {})
 
     def test_cli_flavored_error_gets_a_translation_note(self) -> None:
-        text = arch_mcp._mcp_error_text(
-            arch_cli.ArchEngineError("JIT 指令：运行 arch config --max-depth 4。")
-        )
+        text = arch_mcp._mcp_error_text(arch_cli.ArchEngineError("JIT 指令：运行 arch config --max-depth 4。"))
 
         self.assertIn("MCP", text)
         self.assertIn("max_depth", text)
@@ -1938,9 +2024,7 @@ class McpProtocolTest(unittest.TestCase):
 
     def test_flag_without_the_word_arch_still_gets_the_note(self) -> None:
         # 引擎里有「commit-node 至少需要一个 --file-path」这种不含命令名的提示
-        text = arch_mcp._mcp_error_text(
-            arch_cli.ArchEngineError("commit-node 至少需要一个 --file-path。")
-        )
+        text = arch_mcp._mcp_error_text(arch_cli.ArchEngineError("commit-node 至少需要一个 --file-path。"))
 
         self.assertIn("MCP", text)
 
@@ -1967,8 +2051,10 @@ class McpProtocolTest(unittest.TestCase):
             def flush(self) -> None:
                 raise OSError(22, "Invalid argument")
 
-        with mock.patch.object(sys, "stdin", io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')), \
-                mock.patch.object(sys, "stdout", DeadPipe()):
+        with (
+            mock.patch.object(sys, "stdin", io.StringIO('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')),
+            mock.patch.object(sys, "stdout", DeadPipe()),
+        ):
             arch_mcp.serve_stdio()  # 断连不该抛异常
 
     def test_missing_required_argument_names_tool_and_field(self) -> None:
@@ -1984,9 +2070,7 @@ class McpProtocolTest(unittest.TestCase):
         self.assertNotIn("Internal Error", text, "不该把 KeyError 的内部信息暴露给调用方")
 
     def test_malformed_frame_answers_with_parse_error(self) -> None:
-        responses = self._serve(
-            'not json at all\n{"jsonrpc":"2.0","id":9,"method":"ping"}\n'
-        )
+        responses = self._serve('not json at all\n{"jsonrpc":"2.0","id":9,"method":"ping"}\n')
         self.assertEqual(len(responses), 2)
         self.assertEqual(responses[0]["error"]["code"], -32700)
         self.assertIsNone(responses[0]["id"])
@@ -2054,16 +2138,28 @@ class StdioEncodingTest(unittest.TestCase):
 
     def test_graveyard_add_survives_byte_pipe(self) -> None:
         res = self._run(
-            "graveyard", "add", "--node", "entry_input",
-            "--scheme", "旧方案", "--reason", "测试原因",
+            "graveyard",
+            "add",
+            "--node",
+            "entry_input",
+            "--scheme",
+            "旧方案",
+            "--reason",
+            "测试原因",
         )
         self.assertEqual(res.returncode, 0, res.stdout.decode("utf-8", "replace"))
 
     def test_focus_carries_emoji_through_byte_pipe(self) -> None:
         self._run("collapse", "--node", "entry_input", "--label", "A", "--spec", "s")
         self._run(
-            "graveyard", "add", "--node", "entry_input",
-            "--scheme", "旧方案", "--reason", "测试原因",
+            "graveyard",
+            "add",
+            "--node",
+            "entry_input",
+            "--scheme",
+            "旧方案",
+            "--reason",
+            "测试原因",
         )
         res = self._run("focus", "--node", "entry_input")
         self.assertEqual(res.returncode, 0, res.stdout.decode("utf-8", "replace"))
@@ -2109,8 +2205,12 @@ class DoctorTest(EngineTestCase):
         rec = json.loads(path.read_text(encoding="utf-8"))
         rec.setdefault("facts", []).append(
             {
-                "id": "GT-999", "fact": "孤儿作用域", "constraint": "",
-                "scope": ["deleted_node"], "source": "", "date": "2026-01-01",
+                "id": "GT-999",
+                "fact": "孤儿作用域",
+                "constraint": "",
+                "scope": ["deleted_node"],
+                "source": "",
+                "date": "2026-01-01",
             }
         )
         path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -2128,7 +2228,10 @@ class DoctorTest(EngineTestCase):
         env["ARCH_SHADOW"] = "off"
         with tempfile.TemporaryDirectory() as elsewhere:
             res = subprocess.run(
-                [sys.executable, cli, "doctor"], cwd=elsewhere, capture_output=True, env=env,
+                [sys.executable, cli, "doctor"],
+                cwd=elsewhere,
+                capture_output=True,
+                env=env,
             )
         self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
         self.assertIn("arch doctor", res.stdout.decode("utf-8", "replace"))
@@ -2147,9 +2250,7 @@ class ContextBudgetTest(EngineTestCase):
         graph = arch_cli._load_graph()
         base = graph["nodes"][0]
         for i in range(count):
-            graph["nodes"].append(
-                {**base, "id": f"fog_{i:02d}", "status": "fog", "label": f"储备{i}"}
-            )
+            graph["nodes"].append({**base, "id": f"fog_{i:02d}", "status": "fog", "label": f"储备{i}"})
             graph["edges"].append({"from": "entry_input", "to": f"fog_{i:02d}", "contract": "TBD"})
         arch_cli._save_graph(graph)
 
@@ -2157,8 +2258,12 @@ class ContextBudgetTest(EngineTestCase):
         from arch_engine.records import _fact_chars, _fact_line
 
         fact = {
-            "id": "GT-01", "text": "正文", "constraint": "约束",
-            "scope": ["global"], "source": "证据", "date": "2026-01-01",
+            "id": "GT-01",
+            "text": "正文",
+            "constraint": "约束",
+            "scope": ["global"],
+            "source": "证据",
+            "date": "2026-01-01",
         }
         old = len(fact["text"]) + len(fact["constraint"])
         self.assertEqual(_fact_chars(fact), len(_fact_line(fact, show_scope=False)))
@@ -2190,8 +2295,12 @@ class ContextBudgetTest(EngineTestCase):
         for i in range(6):
             rec["facts"].append(
                 {
-                    "id": f"GT-{i + 1:02d}", "text": "全局事实" * 10, "constraint": "",
-                    "scope": ["global"], "source": "", "date": "2026-01-01",
+                    "id": f"GT-{i + 1:02d}",
+                    "text": "全局事实" * 10,
+                    "constraint": "",
+                    "scope": ["global"],
+                    "source": "",
+                    "date": "2026-01-01",
                 }
             )
         _save_records(rec)
@@ -2277,17 +2386,29 @@ class CommitNodeFileTest(EngineTestCase):
         from arch_engine.records import _read_records, _save_records
 
         rec = _read_records()
-        rec["facts"].extend([
-            {
-                "id": "GT-01", "text": "旧结论", "constraint": "", "detail": "",
-                "scope": ["entry_input"], "source": "", "date": "2026-01-01",
-            },
-            {
-                "id": "GT-02", "text": "新结论", "constraint": "", "detail": "",
-                "scope": ["entry_input"], "source": "", "date": "2026-01-02",
-                "supersedes": ["GT-01"],
-            },
-        ])
+        rec["facts"].extend(
+            [
+                {
+                    "id": "GT-01",
+                    "text": "旧结论",
+                    "constraint": "",
+                    "detail": "",
+                    "scope": ["entry_input"],
+                    "source": "",
+                    "date": "2026-01-01",
+                },
+                {
+                    "id": "GT-02",
+                    "text": "新结论",
+                    "constraint": "",
+                    "detail": "",
+                    "scope": ["entry_input"],
+                    "source": "",
+                    "date": "2026-01-02",
+                    "supersedes": ["GT-01"],
+                },
+            ]
+        )
         _save_records(rec)
 
         out = arch_cli.op_focus("entry_input")
@@ -2307,8 +2428,13 @@ class PatchOrphanScopeTest(EngineTestCase):
         rec = _read_records()
         rec["facts"].append(
             {
-                "id": "GT-01", "text": "关于核心变换的结论", "constraint": "", "detail": "",
-                "scope": ["core_transform"], "source": "", "date": "2026-01-01",
+                "id": "GT-01",
+                "text": "关于核心变换的结论",
+                "constraint": "",
+                "detail": "",
+                "scope": ["core_transform"],
+                "source": "",
+                "date": "2026-01-01",
             }
         )
         _save_records(rec)
@@ -2417,9 +2543,15 @@ class ExportTaskBlockingTest(EngineTestCase):
         rec = _read_records()
         rec["open_items"].append(
             {
-                "id": item_id, "question": "失败时丢数据还是丢可用性？", "kind": "decision",
-                "owner": "user", "scope": scope, "blocking": blocking,
-                "status": "open", "resolution": "", "date": "2026-01-01",
+                "id": item_id,
+                "question": "失败时丢数据还是丢可用性？",
+                "kind": "decision",
+                "owner": "user",
+                "scope": scope,
+                "blocking": blocking,
+                "status": "open",
+                "resolution": "",
+                "date": "2026-01-01",
             }
         )
         _save_records(rec)
@@ -2468,12 +2600,15 @@ def _tool_branches(tree: "ast.Module"):
         if not isinstance(node, ast.If):
             continue
         cond = node.test
-        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1
-                and isinstance(cond.ops[0], ast.Eq)):
+        if not (isinstance(cond, ast.Compare) and len(cond.ops) == 1 and isinstance(cond.ops[0], ast.Eq)):
             continue
         left, right = cond.left, cond.comparators[0]
-        if (isinstance(left, ast.Name) and left.id == "name"
-                and isinstance(right, ast.Constant) and isinstance(right.value, str)):
+        if (
+            isinstance(left, ast.Name)
+            and left.id == "name"
+            and isinstance(right, ast.Constant)
+            and isinstance(right.value, str)
+        ):
             yield right.value, node.body  # 只看本分支；elif 是独立的 If 节点
 
 
@@ -2484,9 +2619,13 @@ def _tool_arg_usage(tree: "ast.Module") -> dict:
         keys = usage.setdefault(tool, set())
         for stmt in body:
             for sub in ast.walk(stmt):
-                if (isinstance(sub, ast.Subscript) and isinstance(sub.value, ast.Name)
-                        and sub.value.id == "args" and isinstance(sub.slice, ast.Constant)
-                        and isinstance(sub.slice.value, str)):
+                if (
+                    isinstance(sub, ast.Subscript)
+                    and isinstance(sub.value, ast.Name)
+                    and sub.value.id == "args"
+                    and isinstance(sub.slice, ast.Constant)
+                    and isinstance(sub.slice.value, str)
+                ):
                     keys.add(sub.slice.value)
     return usage
 
@@ -2498,11 +2637,16 @@ def _tool_defaulted_args(tree: "ast.Module") -> dict:
         keys = out.setdefault(tool, set())
         for stmt in body:
             for sub in ast.walk(stmt):
-                if (isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute)
-                        and sub.func.attr == "get" and isinstance(sub.func.value, ast.Name)
-                        and sub.func.value.id == "args" and len(sub.args) > 1
-                        and isinstance(sub.args[0], ast.Constant)
-                        and isinstance(sub.args[0].value, str)):
+                if (
+                    isinstance(sub, ast.Call)
+                    and isinstance(sub.func, ast.Attribute)
+                    and sub.func.attr == "get"
+                    and isinstance(sub.func.value, ast.Name)
+                    and sub.func.value.id == "args"
+                    and len(sub.args) > 1
+                    and isinstance(sub.args[0], ast.Constant)
+                    and isinstance(sub.args[0].value, str)
+                ):
                     keys.add(sub.args[0].value)
     return out
 
@@ -2542,11 +2686,13 @@ class RecordsCrashRecoveryTest(EngineTestCase):
 
     def _reset_project(self) -> None:
         import shutil
+
         shutil.rmtree(".arch", ignore_errors=True)
         arch_cli.op_init("test seed")
 
     def _break_at(self, n: int):
         import arch_engine.records as recmod
+
         real = recmod._atomic_write
         calls: list = []
 
@@ -2565,6 +2711,7 @@ class RecordsCrashRecoveryTest(EngineTestCase):
             _read_records,
             _rendered_files,
         )
+
         rec = _read_records()
         self.assertEqual(_pending_md_edits(rec), [], "修复后不应再有未决手改")
         for path, text in _rendered_files(rec).items():
@@ -2606,6 +2753,7 @@ class RecordsCrashRecoveryTest(EngineTestCase):
 
     def test_digests_appear_after_a_normal_write(self) -> None:
         from arch_engine.records import _md_digest, _read_records, _rendered_files
+
         arch_cli.op_open_add("基线问题", "research", "agent")
         rec = _read_records()
         self.assertEqual(
@@ -2629,7 +2777,10 @@ class FuzzScriptHygieneTest(unittest.TestCase):
     def test_importing_fuzz_ops_does_not_run_it(self) -> None:
         proc = subprocess.run(
             [sys.executable, "-c", "import sys; sys.path.insert(0, 'tests'); import fuzz_ops; print('ok')"],
-            capture_output=True, text=True, encoding="utf-8", timeout=120,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
         )
 
         self.assertEqual(proc.returncode, 0, proc.stderr[:400])
@@ -2638,7 +2789,10 @@ class FuzzScriptHygieneTest(unittest.TestCase):
     def test_missing_arguments_print_usage_instead_of_crashing(self) -> None:
         proc = subprocess.run(
             [sys.executable, "tests/fuzz_ops.py"],
-            capture_output=True, text=True, encoding="utf-8", timeout=120,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
         )
 
         self.assertIn("用法", proc.stdout + proc.stderr)
@@ -2653,7 +2807,10 @@ class DocsCommandSurfaceTest(unittest.TestCase):
     def _cli_commands(self) -> set:
         proc = subprocess.run(
             [sys.executable, "scripts/arch_cli.py", "--help"],
-            capture_output=True, text=True, encoding="utf-8", timeout=120,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
         )
         match = re.search(r"positional arguments:\s*\n\s*\{([^}]+)\}", proc.stdout)
         self.assertIsNotNone(match, proc.stdout[:400])
@@ -2689,7 +2846,10 @@ class BootstrapSelfContainedTest(EngineTestCase):
 
         frame = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
         proc = subprocess.run(
-            [sys.executable, str(embedded)], input=frame, capture_output=True, timeout=60,
+            [sys.executable, str(embedded)],
+            input=frame,
+            capture_output=True,
+            timeout=60,
         )
 
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace")[:400])
@@ -2708,9 +2868,7 @@ class WarnModeVisibilityTest(EngineTestCase):
         from arch_engine.common import _write_graph
 
         graph = arch_cli._load_graph()
-        graph["edges"].append(
-            {"from": "entry_input", "to": "entry_input", "contract": "TBD", "kind": "primary"}
-        )
+        graph["edges"].append({"from": "entry_input", "to": "entry_input", "contract": "TBD", "kind": "primary"})
         _write_graph(graph)  # 绕过校验，模拟一个已经被写坏的图
 
     def test_focus_reports_violations_in_warn_mode(self) -> None:
@@ -2756,7 +2914,8 @@ class CommitRollbackTest(EngineTestCase):
         self.assertIn("回滚", message)
         self.assertIn("ARCH_SHADOW=off", message)
         self.assertEqual(
-            Path(".arch/graph.json").read_text(encoding="utf-8"), before,
+            Path(".arch/graph.json").read_text(encoding="utf-8"),
+            before,
             "快照失败后磁盘上的图必须与写盘前逐字节一致",
         )
 
@@ -2776,8 +2935,7 @@ class CorruptConfigTest(EngineTestCase):
 
     def _serve(self, lines: str) -> list:
         out = io.StringIO()
-        with mock.patch.object(sys, "stdin", io.StringIO(lines)), \
-                mock.patch.object(sys, "stdout", out):
+        with mock.patch.object(sys, "stdin", io.StringIO(lines)), mock.patch.object(sys, "stdout", out):
             arch_mcp.serve_stdio()  # 不抛异常、不进死循环，本身就是断言
         return [json.loads(raw) for raw in out.getvalue().splitlines() if raw.strip()]
 
@@ -2786,8 +2944,7 @@ class CorruptConfigTest(EngineTestCase):
         self._corrupt("[]")  # 合法 JSON，但顶层不是对象
 
         responses = self._serve(
-            '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n'
-            '{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+            '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
         )
 
         self.assertEqual(len(responses), 2, "第一帧出事后第二帧必须仍有人应答")
@@ -2799,8 +2956,7 @@ class CorruptConfigTest(EngineTestCase):
         self._corrupt("{oops")
 
         [resp] = self._serve(
-            '{"jsonrpc":"2.0","id":1,"method":"tools/call",'
-            '"params":{"name":"arch_focus","arguments":{}}}\n'
+            '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"arch_focus","arguments":{}}}\n'
         )
 
         self.assertTrue(resp["result"]["isError"])

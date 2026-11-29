@@ -46,15 +46,17 @@ def _extract_md_section(text: str, anchor: str) -> Optional[str]:
 
     tests = [
         lambda t: t.lower() == want.lower(),
-        lambda t: bool(re.fullmatch(r"\d+(?:\.\d+)*", number))
-        and bool(re.match(rf"{re.escape(number)}(?!\d)(?!\.\d)", strip_prefix(t))),
+        lambda t: (
+            bool(re.fullmatch(r"\d+(?:\.\d+)*", number))
+            and bool(re.match(rf"{re.escape(number)}(?!\d)(?!\.\d)", strip_prefix(t)))
+        ),
         lambda t: _slug(t) == _slug(want),
         lambda t: want.lower() in t.lower(),
     ]
     for test in tests:
         for idx, (line_no, level, title) in enumerate(heads):
             if test(title):
-                end = next((ln for ln, lv, _ in heads[idx + 1:] if lv <= level), len(lines))
+                end = next((ln for ln, lv, _ in heads[idx + 1 :] if lv <= level), len(lines))
                 return "\n".join(lines[line_no:end]).rstrip()
     return None
 

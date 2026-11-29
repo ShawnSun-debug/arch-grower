@@ -12,12 +12,28 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
 from .common import (
-    ARCH_DIR, ArchEngineError, GRAVEYARD_FILE, GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE,
-    _shadow_commit, _today,
+    ARCH_DIR,
+    GRAVEYARD_FILE,
+    GROUND_TRUTH_FILE,
+    OPEN_ITEMS_FILE,
+    RECORDS_FILE,
+    ArchEngineError,
+    _shadow_commit,
+    _today,
 )
 from .records import (
-    DEFAULT_TITLES, GENERATED_MARKER, LEGACY_GUIDE, MD_HEADING, _md_is_boilerplate, _new_records,
-    _next_id, _pending_md_edits, _read_records, _records_enabled, _rendered_files, _save_records,
+    DEFAULT_TITLES,
+    GENERATED_MARKER,
+    LEGACY_GUIDE,
+    MD_HEADING,
+    _md_is_boilerplate,
+    _new_records,
+    _next_id,
+    _pending_md_edits,
+    _read_records,
+    _records_enabled,
+    _rendered_files,
+    _save_records,
 )
 
 ITEM_LINE = re.compile(r"^(?:[-*+]|\d+[.)])\s+\S")
@@ -44,9 +60,9 @@ def _chunk_md(text: str) -> List[Dict[str, str]]:
     marker are dropped, so every other character ends up in a chunk.
     """
     chunks: List[Dict[str, str]] = []
-    stack: List[List[Any]] = []          # open headings: [level, raw line, used]
+    stack: List[List[Any]] = []  # open headings: [level, raw line, used]
     block: List[str] = []
-    kind = ""                            # "", "item" or "para"
+    kind = ""  # "", "item" or "para"
     fence = ""
 
     def emit(lines: List[str]) -> None:
@@ -136,9 +152,17 @@ def _import_chunks(rec: Dict[str, Any], chunks: List[Dict[str, str]], source: st
             stats["skipped"] += 1
             continue
         known.add(key)
-        rec["legacy"].append({"id": _next_id(rec["legacy"], "LG"), "source": source,
-                              "section": chunk["section"], "text": chunk["text"], "status": "open",
-                              "note": "", "imported": _today()})
+        rec["legacy"].append(
+            {
+                "id": _next_id(rec["legacy"], "LG"),
+                "source": source,
+                "section": chunk["section"],
+                "text": chunk["text"],
+                "status": "open",
+                "note": "",
+                "imported": _today(),
+            }
+        )
         stats["legacy"] += 1
 
 
@@ -166,11 +190,15 @@ def op_migrate_records() -> str:
         _import_chunks(rec, _chunk_md(text), path.name, stats)
 
     if not first_time and not stats["legacy"]:
-        out = "记录已是最新：没有需要导入的新内容。" + (f"（跳过重复 {stats['skipped']} 条）" if stats["skipped"] else "")
+        out = "记录已是最新：没有需要导入的新内容。" + (
+            f"（跳过重复 {stats['skipped']} 条）" if stats["skipped"] else ""
+        )
         if _pending_md_edits(rec):
             # Only duplicates or deletions were made by hand: records.json wins.
             _save_records(rec)
-            out += "\nmd 里的删改不会生效，已按 records.json 重新生成；改动记录请用 verify --supersedes、rescope 等命令。"
+            out += (
+                "\nmd 里的删改不会生效，已按 records.json 重新生成；改动记录请用 verify --supersedes、rescope 等命令。"
+            )
         return out
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

@@ -22,28 +22,79 @@ The public API is the op_* functions below; each returns the text shown to
 the agent and raises ArchEngineError with JIT instructions on misuse.
 """
 
-from .common import ArchEngineError, ENGINE_VERSION, PRESETS, TOPOLOGIES, EDGE_KINDS, NODE_ROLES
+from .common import EDGE_KINDS, ENGINE_VERSION, NODE_ROLES, PRESETS, TOPOLOGIES, ArchEngineError
 from .dashboard import op_export_ui
 from .fold_ops import op_fold, op_promote, op_unfold
 from .graph_ops import (
-    op_activate_node, op_add_node, op_bootstrap, op_collapse, op_commit_node, op_connect,
-    op_deactivate_node, op_disconnect, op_fork, op_init, op_reset_node, op_set_edge_contract,
-    op_set_node_state, op_sync_manual,
+    op_activate_node,
+    op_add_node,
+    op_bootstrap,
+    op_collapse,
+    op_commit_node,
+    op_connect,
+    op_deactivate_node,
+    op_disconnect,
+    op_fork,
+    op_init,
+    op_reset_node,
+    op_set_edge_contract,
+    op_set_node_state,
+    op_sync_manual,
 )
 from .migration import op_migrate_records
 from .patch_ops import op_patch
 from .record_ops import (
-    op_config, op_graveyard_add, op_ground, op_legacy, op_open_add, op_open_list,
-    op_open_resolve, op_rescope, op_verify,
+    op_config,
+    op_graveyard_add,
+    op_ground,
+    op_legacy,
+    op_open_add,
+    op_open_list,
+    op_open_resolve,
+    op_rescope,
+    op_verify,
 )
 from .views import op_doctor, op_export_task, op_facts, op_focus, op_status
 
 __all__ = [
-    "ArchEngineError", "ENGINE_VERSION", "PRESETS", "TOPOLOGIES", "EDGE_KINDS", "NODE_ROLES",
-    "op_activate_node", "op_add_node", "op_bootstrap", "op_collapse", "op_commit_node", "op_config",
-    "op_connect", "op_deactivate_node", "op_disconnect", "op_doctor", "op_export_task", "op_export_ui",
-    "op_facts", "op_focus", "op_fold", "op_fork", "op_graveyard_add", "op_ground", "op_init",
-    "op_legacy", "op_migrate_records", "op_open_add", "op_open_list", "op_open_resolve",
-    "op_patch", "op_promote", "op_rescope", "op_reset_node", "op_set_edge_contract", "op_set_node_state",
-    "op_status", "op_sync_manual", "op_unfold", "op_verify",
+    "ArchEngineError",
+    "ENGINE_VERSION",
+    "PRESETS",
+    "TOPOLOGIES",
+    "EDGE_KINDS",
+    "NODE_ROLES",
+    "op_activate_node",
+    "op_add_node",
+    "op_bootstrap",
+    "op_collapse",
+    "op_commit_node",
+    "op_config",
+    "op_connect",
+    "op_deactivate_node",
+    "op_disconnect",
+    "op_doctor",
+    "op_export_task",
+    "op_export_ui",
+    "op_facts",
+    "op_focus",
+    "op_fold",
+    "op_fork",
+    "op_graveyard_add",
+    "op_ground",
+    "op_init",
+    "op_legacy",
+    "op_migrate_records",
+    "op_open_add",
+    "op_open_list",
+    "op_open_resolve",
+    "op_patch",
+    "op_promote",
+    "op_rescope",
+    "op_reset_node",
+    "op_set_edge_contract",
+    "op_set_node_state",
+    "op_status",
+    "op_sync_manual",
+    "op_unfold",
+    "op_verify",
 ]

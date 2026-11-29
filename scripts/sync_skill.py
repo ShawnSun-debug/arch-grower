@@ -51,7 +51,9 @@ def _repo_commit() -> str:
     try:
         out = subprocess.run(
             ["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
         return out.stdout.strip() if out.returncode == 0 else "unknown"
     except Exception:
@@ -62,6 +64,7 @@ def _engine_version() -> str:
     sys.path.insert(0, str(REPO / "scripts"))
     try:
         import arch_engine.common as common
+
         return getattr(common, "ENGINE_VERSION", "unknown")
     finally:
         sys.path.remove(str(REPO / "scripts"))
@@ -113,7 +116,8 @@ def main() -> None:
         "files": copied,
     }
     (target / ".sync-manifest.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8",
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
     )
 
     # Verify with a clean interpreter: the installed copy must import and
