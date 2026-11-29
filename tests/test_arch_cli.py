@@ -2533,6 +2533,32 @@ class RequiredArgsDeclarationTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
+class CommitRollbackTest(EngineTestCase):
+    """图前进而快照失败，会让 fork 出现历史缺口——必须退回写盘前。"""
+
+    def test_snapshot_failure_rolls_the_graph_back(self) -> None:
+        before = Path(".arch/graph.json").read_text(encoding="utf-8")
+
+        with mock.patch("arch_engine.kernel._shadow_commit", side_effect=RuntimeError("git 不可用")):
+            with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+                arch_cli.op_collapse(node_id="entry_input", label="入口", spec="接收输入")
+
+        message = str(ctx.exception)
+        self.assertIn("回滚", message)
+        self.assertIn("ARCH_SHADOW=off", message)
+        self.assertEqual(
+            Path(".arch/graph.json").read_text(encoding="utf-8"), before,
+            "快照失败后磁盘上的图必须与写盘前逐字节一致",
+        )
+
+    def test_snapshot_success_still_advances_the_graph(self) -> None:
+        with mock.patch("arch_engine.kernel._shadow_commit") as snap:
+            arch_cli.op_collapse(node_id="entry_input", label="入口", spec="接收输入")
+
+        snap.assert_called_once()
+        self.assertEqual(arch_cli._load_graph()["nodes"][0]["status"], "solid")
+
+
 class CorruptConfigTest(EngineTestCase):
     """A broken config.json must degrade to one bad answer, never a dead server."""
 

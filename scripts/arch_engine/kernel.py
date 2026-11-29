@@ -19,7 +19,8 @@ Depends on `common` and `graph` only; ops depend on it.
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 from .common import (
-    ArchEngineError, _load_config, _load_graph, _shadow_commit, _write_graph,
+    GRAPH_FILE, ArchEngineError, _atomic_write, _load_config, _load_graph,
+    _shadow_commit, _write_graph,
 )
 from .graph import (
     _edge_from_members, _edge_kind, _edge_members, _get_node, _iter_all_nodes,
@@ -569,10 +570,15 @@ class GraphTx:
         before_write: Optional[Callable[[], None]] = None,
         strict: bool = False,
     ) -> None:
-        """Validate, write side files, write graph.json, snapshot.
+        """Validate, write graph.json, write side files, snapshot.
 
-        `before_write` runs only after the graph passed validation, so a
-        rejected change never leaves records and graph out of step.
+        The graph is written before the side files and the snapshot, and the
+        previous bytes are restored if either fails: a state that advanced
+        without a matching tag leaves `fork` with a gap in its history, and
+        records naming nodes that were rolled back read as orphans. Records
+        themselves are rendered and written file by file, so that half of the
+        window is narrowed rather than closed.
+
         `strict` enforces hard invariants whatever ARCH_INVARIANTS says.
         """
         try:
@@ -580,7 +586,24 @@ class GraphTx:
         except Exception:
             cfg = None
         enforce(self.graph, cfg, mode="strict" if strict else "")
-        if before_write is not None:
-            before_write()
+        previous = GRAPH_FILE.read_text(encoding="utf-8") if GRAPH_FILE.exists() else None
         _write_graph(self.graph)
-        _shadow_commit(tag, message, paths=paths)
+
+        def rollback() -> None:
+            if previous is not None:
+                _atomic_write(GRAPH_FILE, previous)
+
+        try:
+            if before_write is not None:
+                before_write()
+            _shadow_commit(tag, message, paths=paths)
+        except ArchEngineError:
+            rollback()
+            raise
+        except Exception as exc:
+            rollback()
+            raise ArchEngineError(
+                f"提交失败，图状态已回滚到写盘前：{exc}\n"
+                "JIT 指令：确认 git 可用、.arch/shadow.git 未被占用后重试；"
+                "若确实不需要历史快照，可用 ARCH_SHADOW=off（此后 fork 不可用）。"
+            ) from exc
