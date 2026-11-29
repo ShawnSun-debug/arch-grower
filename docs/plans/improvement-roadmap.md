@@ -80,9 +80,9 @@
 | :--- | :--- | :--- | :--- | :-- |
 | **G1** | **stdout 被管道接管时中文/emoji 崩溃**。**实测** `graveyard add` 抛 `UnicodeEncodeError: 'gbk' codec can't encode '\u274c'`；项目一旦有墓志，`focus --node` 同样崩。而 agent 调 CLI 恰恰总是走管道 | `arch_cli.py:378`、`:300`、`records.py:233` | **已完成**：CLI 在非 TTY 时切 UTF-8（交互控制台不受影响），新增 2 个子进程管道回归测试 `StdioEncodingTest` | 已完成 |
 | **G2** | **MCP 中文 `seed` 失败**。**实测** `arch_init {"seed":"中文种子测试"}` 返回 `Internal Error: 'utf-8' codec can't encode character '\udcad'… surrogates not allowed`，且不落盘 | `arch_mcp.py:808`、`:791` | **已完成**：`serve_stdio` 入口三个流统一 UTF-8，中文 seed 实测正确落盘 | 已完成 |
-| **G3** | **git 是硬依赖但无预检**。PATH 去掉 git 后 `init` 抛裸 `FileNotFoundError: [WinError 2]` traceback，不是 `ArchEngineError` 的 JIT 文案 | `common.py:258-264` | `shutil.which("git")`，缺失时给安装指引或 `--no-shadow` 降级 | 0.5d |
-| **G4** | **CLI 不认 `ARCH_ROOT`**，只认 cwd（`ARCH_DIR = Path(".arch")` 相对 cwd）；只有 MCP 读了 `ARCH_ROOT` 且是 `os.chdir`，无存在性校验 | `common.py:13`、`arch_mcp.py:26-28` | CLI 也支持 `ARCH_ROOT`，并做目录校验；文档写明两条路径的差异 | 0.5d |
-| **G5** | 文档命令在 Windows 常用 `python3`（多数官方安装只有 `python` / `py -3`） | `README.md:268`、`:281`、`:297`、`:302`、`SKILL.md:50`、`:55` | 统一写 `python`，注明 Windows 用 `py -3` | 0.5d |
+| **G3** | **git 是硬依赖但无预检**。PATH 去掉 git 后 `init` 抛裸 `FileNotFoundError: [WinError 2]` traceback，不是 `ArchEngineError` 的 JIT 文案 | `common.py:258-264` | **部分完成**：`arch doctor` 已报告 git 是否可用；`init` 本身仍会抛裸 traceback | 待续 |
+| **G4** | **CLI 不认 `ARCH_ROOT`**，只认 cwd（`ARCH_DIR = Path(".arch")` 相对 cwd）；只有 MCP 读了 `ARCH_ROOT` 且是 `os.chdir`，无存在性校验 | `common.py:13`、`arch_mcp.py:26-28` | **部分完成**：CLI 已支持 `ARCH_ROOT`（与 MCP 同语义）；目录存在性校验与文档说明仍未做 | 待续 |
+| **G5** | 文档命令在 Windows 常用 `python3`（多数官方安装只有 `python` / `py -3`） | `README.md:268`、`:281`、`:297`、`:302`、`SKILL.md:50`、`:55` | **部分完成**：`SKILL.md`（仓库版 + 已安装版）已全部改为 `python`；`README.md` 四处仍是 `python3` | 待续 |
 | **G6** | **空洞熔断默认值 = 初始骨架空洞数**。`init` 生成 3 个空洞，`max_active_holes` 默认也是 3，于是新项目**第一条 `add-node` 必被拒**（**实测**） | `graph_ops.py:412-416`、`graph.py:709` | 要么 `init` 只生成 2 个空洞，要么首轮放宽到 4；至少在错误文案里点明"当前 3/3" | 0.5d |
 
 ---
@@ -110,7 +110,7 @@
 | **T1** | **测试套件不可用**（见 1.2）。根因是每个写操作 spawn git | `common.py:253-264`、`:311-347` | **已实现**（2026-11-29）：`ARCH_SHADOW=off` 让快照变成空操作；测试默认 off，需要真相照的用例用 `shadow_tests` / `@with_shadow` 精确打开。**实测 25min+ → 43.2s，177 例全绿** | 已完成 |
 | **T2** | **无 CI**。177 个测试零自动化，Windows 专属缺陷（G1/G2/G3）不可能被发现 | 无 `.github/` | **已完成**：`.github/workflows/tests.yml`，三平台 × 3.10/3.13（ubuntu 另加 3.11/3.12），跑完整 unittest。**刻意不设 `PYTHONIOENCODING`**，让 Windows 作业真正验证管道编码修复。零依赖所以无需 pip 步骤。**未在本地验证过**：工作流只能在 GitHub 上首次运行时确认 | 已完成 |
 | **T3** | **无 `--version`**。`ENGINE_VERSION="0.2.0"` 存在但 `arch --version` 退出 2 | `common.py:11`、`arch_cli.py:62-67` | **已完成**：`arch --version` → `arch-grower 0.2.0`，argparse `action="version"`，不读项目文件 | 已完成 |
-| **T4** | **版本只写不读**。bootstrap 写 `.arch/scripts/VERSION`，之后无人比对，升级只能重跑 bootstrap | `graph_ops.py:174` | `status` 比对内嵌版本，过期提示重跑 bootstrap | 0.5d |
+| **T4** | **版本只写不读**。bootstrap 写 `.arch/scripts/VERSION`，之后无人比对，升级只能重跑 bootstrap | `graph_ops.py:174` | **部分完成**：`arch doctor` 已比对内嵌版本并提示重跑 bootstrap；`status` 输出尚未纳入 | 待续 |
 | **T5** | **无 pyproject**（无 console_scripts、无 lint 配置、无 package-data） | 仓库根 | pyproject 作版本单一来源 + `arch-grower=…:main` + 带模板；**不要加 requirements.txt**（零依赖是卖点） | 1d |
 | **T6** | **bootstrap 不内嵌 MCP 服务端**，自包含性缺口 | `graph_ops.py:160-173` | 一并拷 `arch_mcp.py` | 0.5d |
 | **T7** | `fuzz_ops.py` 无 `__main__` guard，导入即跑并 `os.chdir` | `fuzz_ops.py:15-16`、`:54` | 包进 `main()` | 0.2d |
