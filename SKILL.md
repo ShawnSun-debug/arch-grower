@@ -11,16 +11,18 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 
 - **状态只经 CLI / MCP 修改**。绝不用编辑工具直接改写 `.arch/graph.json` 或 `.arch/records.json`；`ground_truth.md`、`graveyard.md`、`open_items.md` 由工具生成，只读，不要手改。
 - **主对话不读业务源码、不写实现、不贴长报错**。编码、测试、排错一律派给临时子代理，主对话保留架构决策。
-- **`focus` 先行**。任务开始、状态变更、上下文压缩后，先用 `arch focus`（或 `focus --node <id>`）取切片，再动手。
+- **`focus` 先行**。任务开始、状态变更、上下文压缩后，先用 `arch focus`（或 `focus --node <id>`）取切片，再动手。**没有 `.arch/` 时不适用**——不要为了满足这条去 `init`。
 - **人定策略，机定机制**。只向用户确认业务方向与代价取舍；依赖选型、重试参数、内部命名按最佳实践自行补齐。需要环境事实（现有代码怎么写、某库是否支持）就派子代理去查，不要问用户。
 
-## 首次唤醒
+## 先判断这一轮要什么
 
-`.arch/` 尚未初始化、**且用户这条消息还没给出具体意图**时，输出三选一，然后等用户开口：
+先分清三种请求，**只有第一种要建图**：
 
-> ① 全局架构推演（新项目的顶层骨架）② 单点功能贯通（现有项目里的最小闭环）③ 5 分钟新手演练 —— 直接把第一句话想法发我即可。
+1. **落地推演**：要把想法长成架构、之后交给子代理去实现 → 走主循环。
+2. **方案讨论**（要不要做 / 怎么权衡 / 值不值得）：不建图，但结论不能蒸发——写 `docs/plans/<topic>.md` 设计稿，**必须含「判定标准」一节**（用什么可观测的事实决定做不做）；图已存在时再挂一条 `open add --kind decision --blocking` 指向它。不建图时在回复里说明本次为何不落图。
+3. **事实核查**（能不能做 / 现有代码怎么写）：派子代理查，不建图。
 
-用户已给出具体意图时，跳过引导，直接进入主循环。
+`.arch/` 尚未初始化、**且这条消息还没给出具体意图**时，输出三选一后停下：① 全局架构推演（新项目顶层骨架）② 单点功能贯通（现有项目里的最小闭环）③ 5 分钟新手演练。用户已给出具体意图时跳过引导。
 
 ## 入口
 
@@ -33,9 +35,9 @@ python .arch/scripts/arch_cli.py <命令>                                     # 
 
 已有 `.arch/` 但未内嵌的老项目，先跑一次 `bootstrap`。下文 `arch <命令>` 均指第二条；参数用 `arch <命令> --help` 查，不要凭记忆写。
 
-MCP 宿主走 stdio 服务端，不拼命令行：`command` 用 `python3`，`args` 指向 `<SKILL_DIR>/scripts/arch_mcp.py`，并用环境变量 `ARCH_ROOT` 把项目根目录钉住（宿主进程的工作目录不一定是你的项目）。`tools/list` 按当前项目模式过滤：basic 只暴露最小闭环子集，`arch config --mode advanced` 后解锁全部工具，服务端会通知客户端刷新。
+行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘）。
 
-行为可疑、或 `fork` / `fold` / `unfold` 报错后，先跑 `arch doctor`：它列出图不变式违规及各自的修复命令、指向已删除节点的记录作用域、以及运行环境。确认无误可让它自愈：`doctor --fix` 先 dry-run 看要改什么，`doctor --fix --yes` 才真正写盘（只动自环边、完全重复的边、失效记录作用域，其余留给你判断）。
+MCP 宿主（stdio 服务端，用 `ARCH_ROOT` 钉住项目根）的注册方式与 `tools/list` 的模式过滤见 `README.md`。
 
 ## 需求对齐（每轮必做）
 
@@ -44,6 +46,8 @@ MCP 宿主走 stdio 服务端，不拼命令行：`command` 用 `python3`，`arg
 - 一轮一个问题组，用一次 `ask_user_question` 承载（不是一个问题一次），推荐项排第一并写清代价；被跳过的回答不算数，本轮结束时在正文里重提。
 - 只问方向与代价（为谁解决什么 / 不做什么 / 失败怎么办 / 怎么算成功）；机制自己定，事实派子代理查。
 - 问清的写成 `verify --scope <节点>`，没问清的挂 `open add --kind decision --blocking`——别让结论留在会话里蒸发。
+- **决策类 open 要带可观测判据**：写「`export-ui` 被手动调用超过 5 次才做这个面板」，不写「要不要做面板」。判据来自用户，不靠臆测。
+- 长文不进 records：设计稿落 `docs/plans/`，用 `set-node-state --add-ref docs/plans/x.md#章节` 挂到节点，`export-task` 会内联该节原文。
 - 用户意图已经足够具体时直接进 A/B，别把对齐做成流程税。
 
 细则与四个必问维度见 `references/grilling.md`。
@@ -51,9 +55,11 @@ MCP 宿主走 stdio 服务端，不拼命令行：`command` 用 `python3`，`arg
 ## 主循环
 
 1. **初始化**：`init` 生成带 3 个待定节点（🟡）的流水线骨架。
-2. **每轮先对齐、再给权衡**：先取当前焦点的 1-Hop 切片（🟢 已定 / 🟡 待定 / ⚪ 储备），按 `references/grilling.md` 问清该节点的需求边界，再给出**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。`focus` 末尾的「下一轮建议」已按距离排好候选洞，并标出 spec 未决词与卡开发的待办，照着选即可。需要全局时 `export-ui` 导出看板并给出路径。
-3. **用户确认后**：`collapse` 固化节点规范；补连线 `connect`（`--kind feedback` 表示回流）、移除 `disconnect`、改契约 `set-edge-contract`；发散想法 `add-node --status fog`，下线已有节点 `deactivate`（无法缝合时引擎留占位节点），需要时 `activate` 接回。新节点可带 `--stage`、`--role entry|exit`。
-4. **贯通之后才升级**：出现折叠/子系统相关护栏告警、系统本质是星形或环形、或返回 `[ADVANCED_MODE_REQUIRED]` 时，先读 `references/advanced.md`，向用户说明理由，同意后 `config --mode advanced`。不要为"以后可能用到"提前升级。
+2. **取切片**：读当前焦点的 1-Hop 上下文（🟢 已定 / 🟡 待定 / ⚪ 储备）。`focus` 末尾的「下一轮建议」已按拓扑排好候选洞，并标出 spec 未决词与卡开发的待办。
+3. **给权衡**：按 `references/grilling.md` 问清该节点的需求边界，再给**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。需要全局视角时 `export-ui` 导出看板并给出路径。
+4. **用户确认后固化**：`collapse` 写节点规范；`connect` 补连线（`--kind feedback` 表示回流）、`disconnect` 移除、`set-edge-contract` 改契约。
+5. **改结构**：发散想法 `add-node --status fog`；下线 `deactivate`（无法缝合时引擎留占位节点）；接回 `activate`；新节点可带 `--stage`、`--role entry|exit`。
+6. **贯通之后才升级**：出现折叠/子系统护栏告警、系统本质是星形或环形、或返回 `[ADVANCED_MODE_REQUIRED]` 时，先读 `references/advanced.md`，向用户说明理由，同意后 `config --mode advanced`。不要为"以后可能用到"提前升级。
 
 ## 记录
 
@@ -67,6 +73,8 @@ MCP 宿主走 stdio 服务端，不拼命令行：`command` 用 `python3`，`arg
 | 待验证的未知 | `open add --question --kind device_test/research/decision --owner user/agent [--blocking]` → `open resolve --id --resolution` |
 | 参考文档 | `set-node-state --add-ref docs/x.md#章节`，`export-task` 会内联该章节原文 |
 | 调查过程 | 只把结论写成事实，长过程留在原文件并用 `--source` 指向 |
+
+**`.arch/` 要入库**：图和 `records.json` 是项目资产（别人接手要看得见推演过程），不要整目录 gitignore；只有 `frames/` 这类导出快照不入库。
 
 `global` 只放对所有节点都成立的事实；超过字数上限（默认 3000，`config --global-fact-limit`）会告警。`focus` 末尾只给「另有 N 条未展开」，需要时再展开。
 
