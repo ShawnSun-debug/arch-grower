@@ -196,8 +196,9 @@ def op_bootstrap(target_dir: str = "") -> str:
     if src_scripts.resolve() == dst_scripts.resolve():
         return (
             f"当前运行的引擎就是 {dst_scripts} 自身，没有可复制的来源，本次未做任何改动。\n"
-            "要更新内嵌引擎，请改用技能目录里的 CLI（不是内嵌那份）：\n"
-            f"  python <SKILL_DIR>/scripts/arch_cli.py bootstrap --out {ARCH_DIR.parent.resolve()}\n"
+            "要更新内嵌引擎，请在项目根目录改用技能目录里的 CLI（不是内嵌那份，且不要带 --out）：\n"
+            f"  cd {ARCH_DIR.parent.resolve()}\n"
+            f"  python <SKILL_DIR>/scripts/arch_cli.py bootstrap\n"
             f"（当前引擎版本 {ENGINE_VERSION}）"
         )
 
