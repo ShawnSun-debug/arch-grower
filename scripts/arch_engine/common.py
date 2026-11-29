@@ -250,6 +250,23 @@ def _shadow_git_exists() -> bool:
     return SHADOW_GIT_DIR.exists()
 
 
+def _shadow_enabled() -> bool:
+    """Whether Shadow Git snapshots are written.
+
+    `ARCH_SHADOW=off` turns every snapshot into a no-op. Each snapshot spawns
+    about six sequential `git` processes (~0.5s on Windows), which dominates
+    test runtime; `tests/fuzz_ops.py` already monkeypatched this away.
+    Snapshots are required by `fork`, so those paths fail loudly instead of
+    silently skipping the restore.
+    """
+    return os.environ.get("ARCH_SHADOW", "on").strip().lower() not in (
+        "off",
+        "0",
+        "false",
+        "no",
+    )
+
+
 def _run_shadow_git(args: List[str], check: bool = True) -> subprocess.CompletedProcess:
     _migrate_legacy_shadow_git()
     env = os.environ.copy()
@@ -275,6 +292,9 @@ def _ensure_shadow_gitignore() -> None:
 
 
 def _init_shadow_git() -> None:
+    if not _shadow_enabled():
+        ARCH_DIR.mkdir(parents=True, exist_ok=True)
+        return
     _migrate_legacy_shadow_git()
     ARCH_DIR.mkdir(parents=True, exist_ok=True)
     _ensure_shadow_gitignore()
@@ -309,6 +329,8 @@ def _tracked_arch_extras(rev: str = "") -> List[str]:
 
 
 def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = None) -> None:
+    if not _shadow_enabled():
+        return
     _init_shadow_git()
     # Drop legacy non-state `.arch/` files from the index so later exports of
     # them never leave a tracked-but-modified file that blocks `fork`.

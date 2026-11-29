@@ -15,6 +15,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
+# Shadow Git snapshots dominate runtime and are unrelated to invariant checks.
+os.environ.setdefault("ARCH_SHADOW", "off")
+
 import arch_cli  # noqa: E402
 from arch_engine import ArchEngineError  # noqa: E402
 from arch_engine.invariants import enforce, validate_graph  # noqa: E402

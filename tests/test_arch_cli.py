@@ -4,6 +4,7 @@ Run from the repository root:
     python3 -m unittest discover -s tests
 """
 
+import functools
 import json
 import os
 from collections import Counter
@@ -11,19 +12,44 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 # Every regression test doubles as an invariant check: any op that writes a
 # structurally broken graph fails here instead of only warning.
 os.environ.setdefault("ARCH_INVARIANTS", "strict")
+# Shadow Git snapshots spawn about six git processes per write (~0.5s on
+# Windows) and dominate test runtime. Only fork / bootstrap / drift tests need
+# real snapshots; everything else runs with ARCH_SHADOW=off.
+os.environ.setdefault("ARCH_SHADOW", "off")
 
 import arch_cli  # noqa: E402
 
 
+def with_shadow(test):
+    """Run one test with real Shadow Git snapshots (module default is off)."""
+
+    @functools.wraps(test)
+    def wrapper(self, *args, **kwargs):
+        with mock.patch.dict(os.environ, {"ARCH_SHADOW": "on"}):
+            return test(self, *args, **kwargs)
+
+    return wrapper
+
+
 class EngineTestCase(unittest.TestCase):
+    #: Set to "on" in tests that assert Shadow Git snapshots, tags or `fork`.
+    shadow = "off"
+    #: Test methods that need snapshots already while `setUp` runs.
+    shadow_tests: "set[str]" = set()
+
     def setUp(self) -> None:
         self._old_cwd = os.getcwd()
+        self._prev_shadow = os.environ.get("ARCH_SHADOW")
+        os.environ["ARCH_SHADOW"] = (
+            "on" if self._testMethodName in self.shadow_tests else self.shadow
+        )
         self._tmp = tempfile.TemporaryDirectory()
         os.chdir(self._tmp.name)
         arch_cli.op_init("test seed")
@@ -31,6 +57,10 @@ class EngineTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         os.chdir(self._old_cwd)
         self._tmp.cleanup()
+        if self._prev_shadow is None:
+            os.environ.pop("ARCH_SHADOW", None)
+        else:
+            os.environ["ARCH_SHADOW"] = self._prev_shadow
 
     def collapse(self, node_id: str) -> str:
         return arch_cli.op_collapse(node_id, f"{node_id} done", "spec")
@@ -494,6 +524,7 @@ class NodeStateTest(EngineTestCase):
         self.assertIn('"impl_progress": "1/2 built"', out)
         self.assertIn("entry_input [solid] 已实现", arch_cli.op_status())
 
+    @with_shadow
     def test_commit_node_binds_several_files_and_detects_drift_in_any(self) -> None:
         self.collapse("entry_input")
         Path("a.py").write_text("def a():\n    return 1\n", encoding="utf-8")
@@ -961,6 +992,7 @@ class GraveyardAddTest(EngineTestCase):
 
 
 class ForkKeepsRecordsTest(EngineTestCase):
+    shadow = "on"
     def test_records_survive_fork(self) -> None:
         self.collapse("entry_input")
         arch_cli.op_verify("事实", "约束", scope="entry_input")
@@ -1357,6 +1389,7 @@ class SubsystemSuperNodeTest(EngineTestCase):
 
 
 class PresetAndBootstrapTest(EngineTestCase):
+    shadow = "on"
     def test_preset_enforces_max_depth_and_feedback_and_survives_fork(self) -> None:
         arch_cli.op_init("lean tool", preset="lean")
         cfg = arch_cli._load_config()
@@ -1433,6 +1466,7 @@ class PresetAndBootstrapTest(EngineTestCase):
 
 
 class ReviewRegressionTest(EngineTestCase):
+    shadow_tests = {"test_fork_with_legacy_tracked_dashboard"}
     """Regressions from the full PR 5 review."""
 
     def _settle_trunk(self) -> None:

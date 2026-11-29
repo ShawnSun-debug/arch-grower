@@ -50,6 +50,8 @@
 
 > 结论：**177 个测试在 Windows 上无法作为日常反馈回路使用**。这不是测试写得不好，是架构副作用。
 
+**已修复（2026-11-29）**：新增 `ARCH_SHADOW=off`，每次写盘不再 spawn 6 个 git 进程。全量 177 例现在 **43.2 秒全绿**——这个数字可以当日常反馈回路用了。默认行为不变（`ARCH_SHADOW` 缺省为 on，快照照常生成）。
+
 ### 1.3 已确认的健康面（不要重复改）
 
 - `docs/plans/graph-kernel-refactor.md` 的图内核重构（`GraphTx` + `Container` + 不变式 + `patch`）已完成，176 测试 + 300 seeds 模糊测试在 Linux 侧全绿。
@@ -105,7 +107,7 @@
 
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
-| **T1** | **测试套件不可用**（见 1.2）。根因是每个写操作 spawn git | `common.py:253-264`、`:311-347` | 给 `_shadow_commit` 加 `ARCH_SHADOW=off|on`，测试默认 off；快照相关用例单独用 `on` 跑。预期把 20min+ 压到 ~1min | 1d |
+| **T1** | **测试套件不可用**（见 1.2）。根因是每个写操作 spawn git | `common.py:253-264`、`:311-347` | **已实现**（2026-11-29）：`ARCH_SHADOW=off` 让快照变成空操作；测试默认 off，需要真相照的用例用 `shadow_tests` / `@with_shadow` 精确打开。**实测 25min+ → 43.2s，177 例全绿** | 已完成 |
 | **T2** | **无 CI**。177 个测试零自动化，Windows 专属缺陷（G1/G2/G3）不可能被发现 | 无 `.github/` | GH Actions matrix：win + ubuntu × 3.10–3.13，跑 unittest + 管道编码冒烟 + MCP 中文 e2e | 1d |
 | **T3** | **无 `--version`**。`ENGINE_VERSION="0.2.0"` 存在但 `arch --version` 退出 2 | `common.py:11`、`arch_cli.py:62-67` | argparse `action="version"` | 0.2d |
 | **T4** | **版本只写不读**。bootstrap 写 `.arch/scripts/VERSION`，之后无人比对，升级只能重跑 bootstrap | `graph_ops.py:174` | `status` 比对内嵌版本，过期提示重跑 bootstrap | 0.5d |

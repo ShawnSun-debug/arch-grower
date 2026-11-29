@@ -14,6 +14,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 os.environ.setdefault("ARCH_INVARIANTS", "strict")
+# Kernel tests never assert on snapshots: skip the git subprocess per write.
+os.environ.setdefault("ARCH_SHADOW", "off")
 
 import arch_cli  # noqa: E402
 from arch_engine import ArchEngineError  # noqa: E402

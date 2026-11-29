@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Union
 from .common import (
     ARCH_DIR, ArchEngineError, BASIC_PRESETS, CONFIG_FILE, ENGINE_VERSION, MODES, _mode_for, GRAVEYARD_FILE, GROUNDING_FILE,
     GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, SEED_FILE, _default_config, _init_shadow_git,
-    _run_shadow_git, _save_config, _shadow_commit, _today, _tracked_arch_extras,
+    _run_shadow_git, _save_config, _shadow_commit, _shadow_enabled, _today, _tracked_arch_extras,
 )
 from .graph import (
     IMPL_LEVELS, VERIFY_LEVELS, VERIFY_TEXT, _container_topology, _edge_kind,
@@ -508,6 +508,10 @@ def op_reset_node(node_id: str, reason: str, scope: str = "") -> str:
 
 
 def op_fork(from_tag: str) -> str:
+    if not _shadow_enabled():
+        raise ArchEngineError(
+            "ARCH_SHADOW=off 时无法 fork：回滚依赖 Shadow Git 快照。请去掉该环境变量后重试。"
+        )
     _init_shadow_git()
     # Records & project preset are knowledge/policy, not graph branch state: they survive a fork.
     kept = (GRAVEYARD_FILE, GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, CONFIG_FILE)
