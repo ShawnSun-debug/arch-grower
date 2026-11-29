@@ -1005,6 +1005,30 @@ class ForkKeepsRecordsTest(EngineTestCase):
         self.assertEqual(arch_cli._load_graph()["step"], 1)
         self.assertIn("约束", Path(".arch/ground_truth.md").read_text(encoding="utf-8"))
 
+    def test_fork_reports_rewritten_source_files(self) -> None:
+        from arch_engine.common import _run_shadow_git
+
+        Path("src").mkdir()
+        Path("src/impl.py").write_text("v1", encoding="utf-8")
+        arch_cli.op_add_node(
+            "impl", "impl", "spec", status="solid",
+            after_node="entry_input", before_node="final_output",
+        )
+        arch_cli.op_commit_node("impl", "src/impl.py")
+        Path("src/impl.py").write_text("v2", encoding="utf-8")
+        arch_cli.op_commit_node("impl", "src/impl.py")
+        first = sorted(
+            t for t in _run_shadow_git(["tag"]).stdout.split() if t.startswith("node-impl-")
+        )[0]
+
+        out = arch_cli.op_fork(first)
+
+        # Rolling bound source files back is documented behaviour; silently
+        # doing it was the bug.
+        self.assertEqual(Path("src/impl.py").read_text(encoding="utf-8"), "v1")
+        self.assertIn("源码文件已随图一并回滚", out)
+        self.assertIn("  - src/impl.py", out)
+
 
 class McpToolsTest(EngineTestCase):
     def test_new_tools_are_listed_and_dispatch(self) -> None:

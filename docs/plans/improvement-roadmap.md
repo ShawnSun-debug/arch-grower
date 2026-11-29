@@ -64,7 +64,7 @@
 
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
-| **R1** | **`fork` 静默回滚用户源码**。**实测**：`src/impl.py` 从 `v2` 被改回 `v1`，`rc=0`，输出只说「已成功安全回滚…（已保留所有避坑记录与项目预设）」，**从未提及源码被改** | `graph_ops.py:513`、`common.py:293-308` | fork 前备份所有 `_node_files`；输出里逐条列出"将被改回的文件"；非 `--yes` 情形要求确认 | 1d |
+| **R1** | **`fork` 静默回滚用户源码**。**实测**：`src/impl.py` 从 `v2` 被改回 `v1`，`rc=0`，输出只说「已成功安全回滚…（已保留所有避坑记录与项目预设）」，**从未提及源码被改** | `graph_ops.py:513`、`common.py:293-308` | **已完成**：回滚前后逐字节比对已绑定源码，输出列出真正被改写的文件；新增回归测试 `test_fork_reports_rewritten_source_files` | 已完成 |
 | **R2** | **写盘非原子**。单次 `write_text`，`records.json` 与 3 个 md 分 4 次写；中断即留下截断 JSON，之后所有命令 `JSONDecodeError` 裸栈 | `common.py:358-363`、`records.py:111-114` | 全部改成 tmp + `os.replace`；records 与 md 全部就绪后再统一落盘 | 0.5d |
 | **R3** | **warn 模式把坏图写盘并打快照**。**实测**注入 I3 自环：stderr 打印 `[GraphInvariant:I3]…(error)` 但 `rc=0`，`step=2`，自环持久化，还生成了快照 | `invariants.py:207-226`、`kernel.py:578-586` | 默认改 strict 前必须先有 `doctor`（见 R4）；过渡期把违规计数写进 `status` 输出 | 0.5d |
 | **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | 复用 `validate_graph` / `Violation` / `_load_config_if_any` / `GraphTx.commit(strict=True)`；补"违规 → 修复建议"映射 | 2d |

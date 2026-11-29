@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Union
 
 from .common import (
     ARCH_DIR, ArchEngineError, BASIC_PRESETS, CONFIG_FILE, ENGINE_VERSION, MODES, _mode_for, GRAVEYARD_FILE, GROUNDING_FILE,
-    GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, SEED_FILE, _default_config, _init_shadow_git,
+    GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, SEED_FILE, _default_config, _init_shadow_git, _load_graph,
     _run_shadow_git, _save_config, _shadow_commit, _shadow_enabled, _today, _tracked_arch_extras,
 )
 from .graph import (
@@ -507,12 +507,37 @@ def op_reset_node(node_id: str, reason: str, scope: str = "") -> str:
     return f"已将节点 '{node_id}' 重置为 '?' 待定状态并记录进踩坑备忘。\n\n" + op_focus(node_id, scope=scope)
 
 
+def _bound_source_files(graph: Dict[str, Any]) -> List[str]:
+    """Every source file bound to a node, including nodes nested in super nodes."""
+    found: List[str] = []
+
+    def walk(nodes: List[Dict[str, Any]]) -> None:
+        for node in nodes:
+            found.extend(_node_files(node))
+            children = node.get("children") or []
+            if children:
+                walk(children)
+
+    walk(graph.get("nodes") or [])
+    return list(dict.fromkeys(f for f in found if f))
+
+
 def op_fork(from_tag: str) -> str:
     if not _shadow_enabled():
         raise ArchEngineError(
             "ARCH_SHADOW=off 时无法 fork：回滚依赖 Shadow Git 快照。请去掉该环境变量后重试。"
         )
     _init_shadow_git()
+    # Source files bound to nodes travel with the snapshot (documented
+    # behaviour), so the caller must be told which ones this checkout rewrites.
+    # Capture their content first and report exactly what changed afterwards.
+    bound_before: Dict[str, bytes] = {}
+    for rel in _bound_source_files(_load_graph()):
+        try:
+            if Path(rel).is_file():
+                bound_before[rel] = Path(rel).read_bytes()
+        except OSError:
+            pass
     # Records & project preset are knowledge/policy, not graph branch state: they survive a fork.
     kept = (GRAVEYARD_FILE, GROUND_TRUTH_FILE, OPEN_ITEMS_FILE, RECORDS_FILE, CONFIG_FILE)
     backups = {p: p.read_text(encoding="utf-8") for p in kept if p.exists()}
@@ -549,7 +574,26 @@ def op_fork(from_tag: str) -> str:
         if text:
             path.write_text(text, encoding="utf-8")
     _shadow_commit(f"{branch_name}-start", f"fork from {from_tag}")
-    return f"已成功安全回滚至 {from_tag} 并开启新分支 {branch_name}（已保留所有避坑记录与项目预设）。\n\n" + op_focus()
+
+    reverted: List[str] = []
+    for rel, data in bound_before.items():
+        try:
+            if not Path(rel).is_file():
+                reverted.append(f"{rel}（该快照中不存在，已被删除）")
+            elif Path(rel).read_bytes() != data:
+                reverted.append(rel)
+        except OSError:
+            reverted.append(rel)
+
+    message = (
+        f"已成功安全回滚至 {from_tag} 并开启新分支 {branch_name}"
+        "（已保留所有避坑记录与项目预设）。"
+    )
+    if reverted:
+        message += "\n\n注意：以下已绑定节点的源码文件已随图一并回滚到该快照的内容：\n"
+        message += "\n".join(f"  - {p}" for p in reverted)
+        message += "\n如需保留当前实现，请先复制这些文件再执行 fork。"
+    return message + "\n\n" + op_focus()
 
 
 def op_deactivate_node(
