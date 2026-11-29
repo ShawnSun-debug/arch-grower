@@ -121,6 +121,21 @@ def _boundary_edges(graph: Dict[str, Any], scope: str) -> Dict[str, List[Dict[st
     return {"in": b_in, "out": b_out}
 
 
+def _compact_node(node: Dict[str, Any]) -> Dict[str, Any]:
+    """Drop empty fields from a node view used in a 1-Hop slice.
+
+    A fresh project renders `file_path: ""`, `last_tag: ""`, `refs: []` and
+    `verify: {"level": "none", "date": ""}` for every listed node — measured at
+    a quarter of the slice's lines while carrying no information. Only the slice
+    is compacted: `export-task` keeps the full shape because workers parse it.
+    """
+    out = {k: v for k, v in node.items() if v not in ("", [], {}, None)}
+    verify = out.get("verify")
+    if isinstance(verify, dict) and not verify.get("date") and verify.get("level") in (None, "", "none"):
+        out.pop("verify", None)
+    return out
+
+
 def _apply_focus_budget(out: List[str], full: bool, budget: int) -> str:
     """Cut the slice at a line boundary once it passes the character budget.
 
@@ -244,10 +259,10 @@ def op_focus(node_id: Optional[str] = None, scope: str = "", full: bool = False,
 
     slice_payload: Dict[str, Any] = {
         "current_step": graph["step"],
-        "focus_node": _node_view(target),
+        "focus_node": _compact_node(_node_view(target)),
         "upstream_edges": [_public_edge(e) for e in shown_in],
         "downstream_edges": [_public_edge(e) for e in shown_out],
-        "neighbors": [_node_view(nodes[nid]) for nid in shown_neighbors if nid in nodes],
+        "neighbors": [_compact_node(_node_view(nodes[nid])) for nid in shown_neighbors if nid in nodes],
         "fog_backlog": [{"id": f["id"], "label": f["label"]} for f in shown_fog],
     }
     if topo != "pipeline" or scope:

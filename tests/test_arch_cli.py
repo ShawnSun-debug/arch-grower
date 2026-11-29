@@ -475,7 +475,8 @@ class NodeStateTest(EngineTestCase):
                                  "refs": [], "files": []})
         out = arch_cli.op_focus("core_transform")
         self.assertIn('"impl": "planned"', out)
-        self.assertIn('"level": "none"', out)
+        # 默认值（verify.level == "none"）是噪音，不再出现在切片里；内存状态上面已断言。
+        self.assertNotIn('"level": "none"', out)
 
     def test_set_node_state_records_every_field(self) -> None:
         self.collapse("entry_input")
@@ -2135,6 +2136,18 @@ class ContextBudgetTest(EngineTestCase):
         self.assertIn("超出预算未显示", arch_cli.op_focus())
         task = json.loads(arch_cli.op_export_task("entry_input"))
         self.assertIn("global_facts_omitted", task, "export-task 必须共用同一预算")
+
+    def test_slice_drops_empty_fields_but_task_card_keeps_them(self) -> None:
+        out = arch_cli.op_focus("entry_input")
+
+        for noise in ('"file_path": ""', '"last_tag": ""', '"refs": []'):
+            self.assertNotIn(noise, out, f"切片不该输出空字段 {noise}")
+        self.assertIn('"id": "entry_input"', out)
+        self.assertNotIn('"level": "none"', out)
+
+        self.collapse("entry_input")
+        task = arch_cli.op_export_task("entry_input")
+        self.assertIn('"file_path": ""', task, "export-task 是给子代理的契约，保持完整形状")
 
     def test_export_task_caps_total_inlined_ref_content(self) -> None:
         from arch_engine.common import DEFAULT_EXPORT_TASK_CHAR_LIMIT

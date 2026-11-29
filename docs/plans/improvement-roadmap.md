@@ -130,7 +130,7 @@
 | **C4** | **global 预算只警告不截断**。**实测** 上限压到 100，告警出现但 5 条事实一条不少；且 `export-task` 完全不检查预算（**实测** 2,930 字符 globals 无告警进入 worker 卡片） | `records.py:141-158`、`views.py:236` | **已完成**：`_fit_global_facts` 真截断并报剩余条数，`focus` 与 `export-task` 共用同一预算；`export-task` 增加 `global_facts_omitted` 字段。首个事实即使超限也保留——只给一条约束好过一条都不给 | 已完成 |
 | **C5** | **预算口径偏低 9%**。`_fact_chars` 只算 `text+constraint+detail`，不含 id/作用域/来源前缀；**实测** 5 条事实少计 283 字符，线性放大 | `records.py:141-158` | **已完成**：`_fact_chars` 改为量 `_fact_line(...)` 的真实渲染长度。**实测** 单条 85 → 114 字符（短正文事实偏差更大，长正文收敛到 9% 附近） | 已完成 |
 | **C6** | **重复输出**：topology 表头（`views.py:87`）与 JSON（`:126`）100% 重叠；每条 ref 路径出现 2 次 | `views.py:87/126`、`graph.py:320` | 表头只给差异项 | 0.5d |
-| **C7** | **`focus` 里 27% 的行是空值**。**实测**全新项目的 1-Hop 切片 55 行中 15 行是 `"file_path": ""`、`"last_tag": ""`、`"refs": []`、`"verify": {"level": "none", "date": ""}` | `graph.py:_node_view`、`views.py` 的 slice_payload | 序列化时省略空字段与空容器。同样预算能装更多有效信息，是 C1/C2 的乘数效应 | 0.2d |
+| **C7** | **`focus` 里 27% 的行是空值**。**实测**全新项目的 1-Hop 切片 55 行中 15 行是 `"file_path": ""`、`"last_tag": ""`、`"refs": []`、`"verify": {"level": "none", "date": ""}` | `graph.py:_node_view`、`views.py` 的 slice_payload | **已完成**：切片里的节点视图省略空字段与空容器，`verify` 仅在确有内容时出现。**实测**全新项目 focus 从 55 行降到 41 行（−25%），单节点视图 12 行 → 6 行。`export-task` 刻意保持完整形状（worker 要解析它），并有测试锁住这个非对称 | 已完成 |
 
 ---
 
