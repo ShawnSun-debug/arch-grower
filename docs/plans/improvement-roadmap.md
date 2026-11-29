@@ -228,6 +228,6 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **S1** | **状态文件的结构版本无人校验**。`records.json` 一直写着 `version: 1`（`_new_records`），但没有任何代码读它；`graph.json` 则连字段都没有。于是旧引擎打开新版文件会静默丢掉不认识的字段、再写回时把它们抹掉 | `common.py:_load_graph`、`records.py:_new_records` | **已完成**：`SCHEMA_VERSION = 1` 成为唯一来源，两个文件统一用 `version` 字段；缺失视为最早格式，**高于本引擎则直接拒绝并提示升级**（这是真正有保护作用的部分）。`graph.json` 首次写入自动补 version，`records.json` 写盘前同样兜底 | 已完成 |
 | **S2** | **blocking 的未决 decision 不阻止派活**。`references/grilling.md` 要求「未决 blocking 项存在时不要 export-task」，但引擎不检查，靠 agent 自觉 | `views.py:op_export_task`、`references/grilling.md` | **已完成**：`op_export_task` 拒绝导出并列出这些 ID 与结案命令，`--force` 可绕过。**只拦节点/阶段作用域的项**——全局阻塞若也拦，会让一个「硬件没到位」冻结全项目，那正是 G6 那类墙；改为写进卡片的 `blocking_globals` 字段让 worker 看见 | 已完成 |
-| **S3** | **md 双写是结构债**（设计稿见 `docs/plans/records-dual-write.md`：实质是「崩溃伪装成手改」的误导性不可用，方案是渲染摘要两阶段提交） | `records.py:_save_records`、`migration.py`、`record_ops.py:op_legacy` | 按设计稿实施，约 2.5d；实现前需确认 | 设计中 |
+| **S3** | **md 双写是结构债**（设计稿见 `docs/plans/records-dual-write.md`） | `records.py:_save_records`、`migration.py`、`record_ops.py:op_legacy` | **已完成**：`records.json` 增加 `rendered` 摘要字段，两阶段写入（json旧摘要 → md → json新摘要）；加载时三分类对账（过期重渲染/超前补摘要/手改保持拒绝），老项目无摘要保持原行为；对账 best-effort，畸形记录跳过修复。崩溃点矩阵 5 个中断点逐个验证 + 手改仍拒 + 老项目行为不变，244 例全绿 | 已完成 |
 
 **与既有条目的关系**：`focus` 不解释「为什么选这个洞」属于 §10 第一条「AI 智能度」的范畴（在 `focus` 输出里附一句选择理由即可），不另开条目；看板的单文件可维护性问题见 §9 P7。

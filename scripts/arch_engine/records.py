@@ -1,6 +1,7 @@
 """Typed records in .arch/records.json: storage, scopes, formatting and the
 md files rendered from it."""
 
+import hashlib
 import json
 import re
 import textwrap
@@ -77,11 +78,22 @@ def _new_records() -> Dict[str, Any]:
     return {
         "version": 1,
         "settings": {"global_fact_char_limit": DEFAULT_GLOBAL_FACT_LIMIT},
+        "rendered": {},
         "facts": [],
         "graveyard": [],
         "open_items": [],
         "legacy": [],
     }
+
+
+def _md_digest(text: str) -> str:
+    """Content hash of a rendered md file, stored in records.json["rendered"].
+
+    The digest is the credential that tells "stale from a crash" apart from
+    "edited by hand": without it a crash mid-write is indistinguishable from a
+    manual edit, and the guard can only refuse everything.
+    """
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _read_records() -> Dict[str, Any]:
@@ -94,7 +106,8 @@ def _read_records() -> Dict[str, Any]:
         settings.setdefault(key, value)
     for key in RECORD_LISTS:
         data.setdefault(key, [])
-    return data
+    data.setdefault("rendered", {})
+    return _reconcile_rendered(data)
 
 
 def _load_records(for_write: bool = False) -> Dict[str, Any]:
@@ -109,14 +122,67 @@ def _load_records(for_write: bool = False) -> Dict[str, Any]:
     return rec
 
 
+def _reconcile_rendered(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Self-heal the md files after an interrupted write; never refuse here.
+
+    Three cases, told apart by the digests recorded at the last successful
+    write (`rec["rendered"]`):
+    - disk matches the fresh render but the digest is missing/stale: the crash
+      happened after the md files but before the commit mark. Adopt the digest.
+    - disk matches the recorded digest but not the fresh render: the crash
+      happened mid-md-write. Re-render the stale file.
+    - anything else (hand edit, or a legacy project without digests): leave the
+      disk alone; `_guard_rendered_md` decides whether to refuse.
+    Every repair is idempotent, so read-only paths (`focus`, `status`,
+    `export-ui`) heal the project just by loading it.
+    """
+    recorded = rec.get("rendered") or {}
+    try:
+        expected = _rendered_files(rec)
+    except (KeyError, TypeError, AttributeError):
+        # Malformed records (e.g. a hand-written fact missing keys): repair is
+        # impossible without guessing, so leave the disk alone and let the
+        # normal paths (doctor, guard) report it. A read must never crash
+        # because healing tried to be clever.
+        return rec
+    changed = False
+    for path, text in expected.items():
+        fresh = _md_digest(text)
+        if path.exists():
+            disk = path.read_text(encoding="utf-8")
+            if disk == text:
+                if recorded.get(path.name) != fresh:
+                    recorded[path.name] = fresh
+                    changed = True
+                continue
+            if recorded.get(path.name) == _md_digest(disk):
+                _atomic_write(path, text)
+                recorded[path.name] = fresh
+                changed = True
+            continue
+        _atomic_write(path, text)
+        recorded[path.name] = fresh
+        changed = True
+    if changed:
+        rec["rendered"] = recorded
+        _atomic_write(RECORDS_FILE, json.dumps(rec, indent=2, ensure_ascii=False) + "\n")
+    return rec
+
+
 def _save_records(rec: Dict[str, Any]) -> None:
-    # Render everything before touching the disk, then commit each file
-    # atomically: an interrupted write must not leave truncated JSON behind.
+    # Two-phase commit. Phase 1 makes the new content the source of truth
+    # (records.json, still carrying the OLD digests); phase 2 updates the md
+    # files; phase 3 rewrites records.json with the NEW digests as the commit
+    # mark. A crash between the phases is repaired by `_reconcile_rendered` on
+    # the next load: disk-vs-digest tells stale apart from hand-edited.
+    # Each file is still written atomically, so a torn file is impossible.
     rec.setdefault("version", SCHEMA_VERSION)
     rendered = _rendered_files(rec)
     _atomic_write(RECORDS_FILE, json.dumps(rec, indent=2, ensure_ascii=False) + "\n")
     for path, text in rendered.items():
         _atomic_write(path, text)
+    rec["rendered"] = {path.name: _md_digest(text) for path, text in rendered.items()}
+    _atomic_write(RECORDS_FILE, json.dumps(rec, indent=2, ensure_ascii=False) + "\n")
 
 
 def _next_id(items: List[Dict[str, Any]], prefix: str) -> str:
@@ -383,14 +449,26 @@ def _md_is_boilerplate(text: str) -> bool:
 
 
 def _pending_md_edits(rec: Dict[str, Any]) -> List[Path]:
-    """Rendered md files whose content is not what records.json renders to."""
+    """Rendered md files a human actually edited (not crash leftovers).
+
+    A disk file whose hash matches the recorded digest is merely stale from an
+    interrupted write and is repaired on load, so it is not reported here.
+    Projects without digests keep the old behaviour: anything non-boilerplate
+    that differs is reported.
+    """
     out = []
+    recorded = rec.get("rendered") or {}
     for path, expected in _rendered_files(rec).items():
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8")
-        if text != expected and not _md_is_boilerplate(text):
-            out.append(path)
+        if text == expected:
+            continue
+        if recorded and recorded.get(path.name) == _md_digest(text):
+            continue
+        if not recorded and _md_is_boilerplate(text):
+            continue
+        out.append(path)
     return out
 
 
@@ -398,7 +476,8 @@ def _guard_rendered_md(rec: Dict[str, Any]) -> None:
     pending = _pending_md_edits(rec)
     if pending:
         raise ArchEngineError(
-            f"{'、'.join(p.name for p in pending)} 里有 records.json 之外的内容（手改或旧格式）。"
-            "这些 md 由工具从 .arch/records.json 生成，继续写入会覆盖它们。\n"
+            f"{'、'.join(p.name for p in pending)} 里有手改内容（与 records.json 的渲染结果不一致）。"
+            "这些 md 由工具从 .arch/records.json 生成，继续写入会覆盖手改部分。\n"
             "JIT 指令：先运行 arch migrate-records 导入这些内容，再重试本命令；之后用 CLI / MCP 命令维护记录，不要手改 md。"
+            "（写入中断导致的过期 md 会在加载时自动修复，不会触发本错误。）"
         )

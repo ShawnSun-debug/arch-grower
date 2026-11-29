@@ -2534,6 +2534,82 @@ class RequiredArgsDeclarationTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
+class RecordsCrashRecoveryTest(EngineTestCase):
+    """中断点矩阵：_save_records 共 5 次原子写（json→3×md→json），断在哪都要能恢复。"""
+
+    WRITE_COUNT = 5
+
+    def _reset_project(self) -> None:
+        import shutil
+        shutil.rmtree(".arch", ignore_errors=True)
+        arch_cli.op_init("test seed")
+
+    def _break_at(self, n: int):
+        import arch_engine.records as recmod
+        real = recmod._atomic_write
+        calls: list = []
+
+        def flaky(path, text):
+            calls.append(str(path))
+            if len(calls) == n:
+                raise OSError("模拟断电")
+            return real(path, text)
+
+        return mock.patch.object(recmod, "_atomic_write", side_effect=flaky)
+
+    def _assert_consistent(self) -> None:
+        from arch_engine.records import (
+            _md_digest, _pending_md_edits, _read_records, _rendered_files,
+        )
+        rec = _read_records()
+        self.assertEqual(_pending_md_edits(rec), [], "修复后不应再有未决手改")
+        for path, text in _rendered_files(rec).items():
+            self.assertTrue(path.exists(), f"{path.name} 缺失")
+            self.assertEqual(path.read_text(encoding="utf-8"), text, f"{path.name} 与渲染不一致")
+            self.assertEqual((rec.get("rendered") or {}).get(path.name), _md_digest(text))
+
+    def test_any_single_crash_point_recovers_on_next_write(self) -> None:
+        for n in range(1, self.WRITE_COUNT + 1):
+            with self.subTest(crash_at=n):
+                self._reset_project()
+                with self._break_at(n):
+                    with self.assertRaises(OSError):
+                        arch_cli.op_open_add(f"崩溃点{n}？", "research", "agent")
+                # 下一次写入必须成功，且 md 与 json 完全一致
+                arch_cli.op_open_add("恢复后写入", "research", "agent")
+                self._assert_consistent()
+
+    def test_hand_edit_is_still_refused(self) -> None:
+        arch_cli.op_open_add("基线问题", "research", "agent")
+        gt = Path(".arch/ground_truth.md")
+        gt.write_text(gt.read_text(encoding="utf-8") + "\n手改一行\n", encoding="utf-8")
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_open_add("另一个问题", "research", "agent")
+        self.assertIn("手改", str(ctx.exception))
+
+    def test_legacy_project_without_digests_keeps_old_behaviour(self) -> None:
+        arch_cli.op_open_add("基线问题", "research", "agent")
+        rec_path = Path(".arch/records.json")
+        rec = json.loads(rec_path.read_text(encoding="utf-8"))
+        rec.pop("rendered", None)
+        rec_path.write_text(json.dumps(rec, ensure_ascii=False, indent=2), encoding="utf-8")
+        gt = Path(".arch/ground_truth.md")
+        gt.write_text(gt.read_text(encoding="utf-8") + "\n手改一行\n", encoding="utf-8")
+
+        with self.assertRaises(arch_cli.ArchEngineError):
+            arch_cli.op_open_add("另一个问题", "research", "agent")
+
+    def test_digests_appear_after_a_normal_write(self) -> None:
+        from arch_engine.records import _md_digest, _read_records, _rendered_files
+        arch_cli.op_open_add("基线问题", "research", "agent")
+        rec = _read_records()
+        self.assertEqual(
+            rec["rendered"],
+            {p.name: _md_digest(t) for p, t in _rendered_files(rec).items()},
+        )
+
+
 class FocusPayloadRedundancyTest(EngineTestCase):
     """表头已经给出 topology 时，切片里再写一遍是纯重复。"""
 
