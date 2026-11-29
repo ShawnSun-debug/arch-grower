@@ -67,7 +67,7 @@
 | **R1** | **`fork` 静默回滚用户源码**。**实测**：`src/impl.py` 从 `v2` 被改回 `v1`，`rc=0`，输出只说「已成功安全回滚…（已保留所有避坑记录与项目预设）」，**从未提及源码被改** | `graph_ops.py:513`、`common.py:293-308` | **已完成**：回滚前后逐字节比对已绑定源码，输出列出真正被改写的文件；新增回归测试 `test_fork_reports_rewritten_source_files` | 已完成 |
 | **R2** | **写盘非原子**。单次 `write_text`，`records.json` 与 3 个 md 分 4 次写；中断即留下截断 JSON，之后所有命令 `JSONDecodeError` 裸栈 | `common.py:358-363`、`records.py:111-114` | **已完成**：`_atomic_write`（临时文件 + `os.replace`），graph/config/records 与生成的 md 全部走它；新增 `AtomicWriteTest` | 已完成 |
 | **R3** | **warn 模式把坏图写盘并打快照**。**实测**注入 I3 自环：stderr 打印 `[GraphInvariant:I3]…(error)` 但 `rc=0`，`step=2`，自环持久化，还生成了快照 | `invariants.py:207-226`、`kernel.py:578-586` | **已完成**：默认值翻成 `strict`（未知取值也回落到 strict，失败方向关）。报错信息改为指向 `arch doctor` 并说明 `ARCH_INVARIANTS=warn` 是显式逃生阀。`references/advanced.md`、`graph-kernel-refactor.md` 里「默认 warn」的说法同步更正 | 已完成 |
-| **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | **已完成**：`arch doctor`（只读）输出三段——图不变式违规 + 每条对应的修复命令、指向已不存在节点/阶段的记录作用域、运行环境（git / 影子快照 / 内嵌引擎版本漂移）。basic 模式可用，CLI 与 MCP `arch_doctor` 同面；顺带补齐 CLI 对 `ARCH_ROOT` 的支持（此前只有 MCP 认）。`--fix` 仍未做，见 §11 | 已完成 |
+| **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | **已完成**：`arch doctor`（只读）输出三段——图不变式违规 + 每条对应的修复命令、指向已不存在节点/阶段的记录作用域、运行环境（git / 影子快照 / 内嵌引擎版本漂移）。basic 模式可用，CLI 与 MCP `arch_doctor` 同面；顺带补齐 CLI 对 `ARCH_ROOT` 的支持（此前只有 MCP 认）。`--fix` 见 §10（已完成） | 已完成 |
 | **R5** | **`commit-node` 不校验文件存在**。**实测** `--file-path src/does_not_exist.py` 返回 `rc=0`，节点记 `built`，快照里没有该文件 | `graph.py:801-803`、`common.py:326-329` | **已完成**：不存在或指向目录一律拒写，回显解析后的绝对路径；校验在 `tx.bump()` 之前，拒绝时图、快照、`impl` 全都不动。真实文件照常锚定 | 已完成 |
 | **R6** | **图与 records 无引用完整性**。**实测** `patch remove_node b` 后 `fact.scope` 仍是 `["b"]`；`facts --node b` 报"节点不存在"，`status` 不提示 | `invariants.py:74-199`、`patch_ops.py:98-106` | **已完成**：`patch remove_node` 后立即点名列出作用域仍指向该节点的记录，并给出 `arch rescope` / `--supersedes` 两条出路；`doctor` 的孤儿作用域检查覆盖事后排查。**没有做成拒绝删除**：仓库里没有删除事实的命令，拒绝会让调用方无路可走 | 已完成 |
 | **R7** | **`fork`/`commit` 的一致性窗口**：`commit` 顺序是「校验 → 附属文件 → 写图 → 快照」，快照失败发生在写图**之后**，无 tag 对应新状态；`before_write` 无补偿 | `kernel.py:commit` | **已完成**：顺序改为「校验 → 写图 → 附属文件 → 快照」，写图前先抓住旧字节，之后任一步失败都把图退回原样。**实测** PATH 清空使 git 不可用：`rc=1`、graph.json 哈希未变、节点仍是 hole，且报错给出重试与 `ARCH_SHADOW=off` 两条出路。**残留窗口**：记录是多文件逐个原子写，那半个窗口只是收窄、未关闭（已在 docstring 里写明） | 已完成 |
@@ -195,9 +195,9 @@
 
 ## 10. P8 · 方向性（未实测，供取舍）
 
-- **AI 智能度 / 权衡自动探测**（上游 roadmap 项）：目前"提取核心权衡"完全靠模型读 `SKILL.md` 自由发挥，引擎侧零支持。低成本切入点是 `focus` 输出附带"下一轮建议讨论的节点 + 该节点 spec 里的未决关键词"，把选择权留给模型——不要在引擎里内置启发式判断。
+- **AI 智能度 / 权衡自动探测**（上游 roadmap 项）：**已完成**。`focus` 末尾输出「下一轮建议」——按 `graph._next_focus_hole` 的拓扑策略把推荐洞置顶（star 取 hub、ring 从 entry 起），其余按距焦点的步数排序；每个候选标注 spec 为空 / 命中的未决词（待定、待确认、TBD、？…）/ 卡开发的待办数。引擎只摆事实、不下判断，选择权仍在模型。
 - **多 Agent 原生适配器**（上游 roadmap 项）：现状是 SKILL.md + MCP + CLI 三形态，兼容性靠手工配置。属于生态扩张，收益取决于是否真要跨宿主分发。
-- **`arch doctor` 的 `--fix`**：一旦 R4 落地，`--fix` 可以覆盖 I8 端口失效、孤儿 scope、深度超限三类，是项目自愈能力的关键。
+- **`arch doctor --fix`**：**已完成**（默认 dry-run，`--yes` 才落盘，写盘前打快照）。覆盖自环边、完全重复的边（契约不同则留人工）、失效记录作用域（全部失效则留人工 rescope）。深度超限与配置损坏**刻意不自动修**——那属于用户决策，自动改配置只会掩盖问题。
 
 ---
 
@@ -230,4 +230,6 @@
 | **S2** | **blocking 的未决 decision 不阻止派活**。`references/grilling.md` 要求「未决 blocking 项存在时不要 export-task」，但引擎不检查，靠 agent 自觉 | `views.py:op_export_task`、`references/grilling.md` | **已完成**：`op_export_task` 拒绝导出并列出这些 ID 与结案命令，`--force` 可绕过。**只拦节点/阶段作用域的项**——全局阻塞若也拦，会让一个「硬件没到位」冻结全项目，那正是 G6 那类墙；改为写进卡片的 `blocking_globals` 字段让 worker 看见 | 已完成 |
 | **S3** | **md 双写是结构债**（设计稿见 `docs/plans/records-dual-write.md`） | `records.py:_save_records`、`migration.py`、`record_ops.py:op_legacy` | **已完成**：`records.json` 增加 `rendered` 摘要字段，两阶段写入（json旧摘要 → md → json新摘要）；加载时三分类对账（过期重渲染/超前补摘要/手改保持拒绝），老项目无摘要保持原行为；对账 best-effort，畸形记录跳过修复。崩溃点矩阵 5 个中断点逐个验证 + 手改仍拒 + 老项目行为不变，244 例全绿 | 已完成 |
 
-**与既有条目的关系**：§10 第一条「AI 智能度」与第三条「`doctor --fix`」**仍是唯一的未开工项**——`focus` 输出目前不含选择建议，`doctor` 只读、只列修复命令；看板的单文件可维护性问题见 §9 P7。
+**与既有条目的关系**：§10 三条已全部落地——`focus` 末尾给出「下一轮建议」（按拓扑推荐置顶，附 spec 未决词与卡开发待办），`doctor --fix` 可自动修自环边 / 完全重复的边 / 失效记录作用域（默认 dry-run），看板仍是单文件模板（P7 未动）。
+
+> 注：`focus` 的建议行复用 `graph._next_focus_hole` 的拓扑策略（star 取 hub、ring 从 entry 起），不另起一套选洞算法。

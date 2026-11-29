@@ -35,7 +35,7 @@ python .arch/scripts/arch_cli.py <命令>                                     # 
 
 MCP 宿主走 stdio 服务端，不拼命令行：`command` 用 `python3`，`args` 指向 `<SKILL_DIR>/scripts/arch_mcp.py`，并用环境变量 `ARCH_ROOT` 把项目根目录钉住（宿主进程的工作目录不一定是你的项目）。`tools/list` 按当前项目模式过滤：basic 只暴露最小闭环子集，`arch config --mode advanced` 后解锁全部工具，服务端会通知客户端刷新。
 
-行为可疑、或 `fork` / `fold` / `unfold` 报错后，先跑 `arch doctor`：它只读，一段式列出图不变式违规及各自的修复命令、指向已删除节点的记录作用域、以及运行环境。
+行为可疑、或 `fork` / `fold` / `unfold` 报错后，先跑 `arch doctor`：它列出图不变式违规及各自的修复命令、指向已删除节点的记录作用域、以及运行环境。确认无误可让它自愈：`doctor --fix` 先 dry-run 看要改什么，`doctor --fix --yes` 才真正写盘（只动自环边、完全重复的边、失效记录作用域，其余留给你判断）。
 
 ## 需求对齐（每轮必做）
 

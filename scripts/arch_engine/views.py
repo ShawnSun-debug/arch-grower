@@ -3,6 +3,7 @@
 import json
 import shutil
 from collections import Counter
+from copy import deepcopy
 from typing import Any, Dict, List, Optional
 
 from .common import (
@@ -19,6 +20,7 @@ from .common import (
     _load_config,
     _load_config_if_any,
     _load_graph,
+    _save_graph,
     _shadow_enabled,
 )
 from .graph import (
@@ -29,6 +31,7 @@ from .graph import (
     VERIFY_TEXT,
     _check_node_drift,
     _container_edges,
+    _container_nodes,
     _container_topology,
     _container_warnings,
     _edge_kind,
@@ -63,6 +66,7 @@ from .records import (
     _pending_md_edits,
     _read_records,
     _records_enabled,
+    _save_records,
     _scope_text,
     _superseded_ids,
     legacy_hint,
@@ -84,7 +88,60 @@ _FIX_HINTS = {
 }
 
 
-def op_doctor() -> str:
+def _repair_graph(graph: Dict[str, Any]) -> List[str]:
+    """就地修复无争议的图损坏：自环边、完全重复的边。返回做了什么。"""
+    actions: List[str] = []
+
+    def walk(container: Dict[str, Any]) -> None:
+        edges = _container_edges(container)
+        key = "inner_edges" if "inner_edges" in container else "edges"
+        seen: Dict[Any, Dict[str, Any]] = {}
+        keep: List[Dict[str, Any]] = []
+        for edge in edges:
+            a, b = edge.get("from"), edge.get("to")
+            if a and a == b:
+                actions.append(f"删除自环边 {a} → {b}")
+                continue
+            first = seen.get((a, b))
+            if first is not None:
+                if (first.get("kind"), first.get("contract")) == (edge.get("kind"), edge.get("contract")):
+                    actions.append(f"删除重复边 {a} → {b}")
+                    continue
+                actions.append(f"重复边 {a} → {b} 契约不同，需人工")
+                keep.append(edge)
+                continue
+            seen[(a, b)] = edge
+            keep.append(edge)
+        if len(keep) != len(edges):
+            container[key] = keep
+        children = container["children"] if "children" in container else container.get("nodes") or []
+        for node in children:
+            if node.get("children") is not None:
+                walk(node)
+
+    walk(graph)
+    return actions
+
+
+def _repair_records(rec: Dict[str, Any], known: Any) -> List[str]:
+    """就地清理指向已删除节点的记录作用域；全部失效的不动，留给人工。"""
+    actions: List[str] = []
+    for bucket in ("facts", "open_items"):
+        for item in rec.get(bucket) or []:
+            scopes = item.get("scope") or []
+            stale = [s for s in scopes if s and s != "global" and s not in known]
+            if not stale:
+                continue
+            kept = [s for s in scopes if s not in stale]
+            if not kept:
+                actions.append(f"{item.get('id')} 作用域全部失效（{'、'.join(stale)}），需人工 rescope")
+                continue
+            item["scope"] = kept
+            actions.append(f"{item.get('id')} 移除失效作用域 {'、'.join(stale)}")
+    return actions
+
+
+def op_doctor(fix: bool = False, dry_run: bool = True) -> str:
     """Read-only health report: graph invariants, record scopes, runtime."""
     from .invariants import invariants_mode, validate_graph  # lazy: keeps the import graph flat
 
@@ -156,6 +213,27 @@ def op_doctor() -> str:
             out.append(f"- 内嵌引擎：{embedded}（与本机一致）")
         else:
             out.append(f"- 内嵌引擎：{embedded}，本机 {ENGINE_VERSION} → 重跑 arch bootstrap")
+    planned_graph = _repair_graph(deepcopy(graph))
+    planned_rec = _repair_records(deepcopy(rec), known) if rec else []
+    touchable = [a for a in planned_graph + planned_rec if "需人工" not in a]
+    manual = [a for a in planned_graph + planned_rec if "需人工" in a]
+    if touchable or manual:
+        out.append("")
+        out.append("## 可自动修复")
+        out.extend(f"- {a}" for a in touchable)
+        out.extend(f"- {a}" for a in manual)
+        if not fix:
+            out.append("  → 加 --fix 看 dry-run 结果，加 --fix --yes 落盘。")
+    if fix and touchable:
+        if dry_run:
+            out.append(f"  （dry-run：以上 {len(touchable)} 项未落盘，加 --yes 执行。）")
+        else:
+            _repair_graph(graph)
+            _save_graph(graph)
+            if rec:
+                _repair_records(rec, known)
+                _save_records(rec)
+            out.append(f"  ✅ 已修复 {len(touchable)} 项（写盘前已打快照）。")
     return "\n".join(out)
 
 
@@ -195,10 +273,10 @@ def _compact_node(node: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
-def _next_round_hint(
-    nodes: List[Dict[str, Any]], edges: List[Dict[str, Any]], target_id: str, rec: Dict[str, Any]
-) -> List[str]:
+def _next_round_hint(container: Dict[str, Any], target_id: str, rec: Dict[str, Any]) -> List[str]:
     """下一轮建议：只摆事实（距离、spec 空缺、未决词、卡开发待办），不替模型做判断。"""
+    nodes = _container_nodes(container)
+    edges = _container_edges(container)
     holes = [n for n in nodes if n.get("status") == "hole"]
     if not holes:
         return [
@@ -225,7 +303,11 @@ def _next_round_hint(
     records = rec or {}
     open_items = [o for o in records.get("open_items") or [] if o.get("status") != "resolved"]
     ranked = sorted(holes, key=lambda n: (dist.get(n["id"], 999), n["id"]))
+    recommended = _next_focus_hole(container)
+    if recommended:
+        ranked.sort(key=lambda n: 0 if n["id"] == recommended else 1)
     lines = ["", "=== 下一轮建议 ===", "按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序："]
+
     def _scopes_of(item: Dict[str, Any]) -> List[str]:
         raw = item.get("scope")
         if isinstance(raw, str):
@@ -437,7 +519,7 @@ def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = Fal
         more = "" if len(shown_keys) == len(key_list) else f" 等 {len(key_list)} 个作用域"
         out.append(f"=== 相关记录（作用域：{', '.join(shown_keys)}{more}）===")
         out += _related_records(rec, keys)
-    out.extend(_next_round_hint(c_nodes, c_edges, tid, rec))
+    out.extend(_next_round_hint(container, tid, rec))
     return _apply_focus_budget(out, full, budget)
 
 

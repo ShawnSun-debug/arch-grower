@@ -438,10 +438,17 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "arch_doctor",
         "description": (
-            "只读健康检查：列出图不变式违规（I1–I11）与各自的修复命令、指向已不存在节点的记录作用域，"
+            "健康检查：列出图不变式违规（I1–I11）与各自的修复命令、指向已不存在节点的记录作用域，"
             "以及 git / 影子快照 / 内嵌引擎版本等运行环境项。行为可疑、或 fork / fold / unfold 报错之后先跑它。"
+            "fix=true 时列出可自动修复项（自环边、完全重复的边、失效记录作用域），apply=true 才真正写盘。"
         ),
-        "inputSchema": {"type": "object", "properties": {}},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fix": {"type": "boolean", "description": "计算可自动修复项"},
+                "apply": {"type": "boolean", "description": "配合 fix 真正写盘（默认 dry-run）"},
+            },
+        },
     },
     {
         "name": "arch_migrate_records",
@@ -862,7 +869,7 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
     if name == "arch_status":
         return engine.op_status()
     if name == "arch_doctor":
-        return engine.op_doctor()
+        return engine.op_doctor(fix=bool(args.get("fix")), dry_run=not bool(args.get("apply")))
     if name == "arch_migrate_records":
         return engine.op_migrate_records()
     if name == "arch_rescope":

@@ -393,7 +393,12 @@ def main() -> None:
     p_facts.add_argument("--with-superseded", action="store_true")
 
     sub.add_parser("status", help="项目进度总览：拓扑/预设、节点实现/验证、待办项、记录统计")
-    sub.add_parser("doctor", help="健康检查（只读）：图不变式违规与修复建议、失效的记录作用域、运行环境")
+    doctor = sub.add_parser(
+        "doctor",
+        help="健康检查：图不变式违规与修复建议、失效的记录作用域、运行环境；--fix 自动修自环/重复边/失效作用域",
+    )
+    doctor.add_argument("--fix", action="store_true", help="执行可自动修复项（默认只列，不落盘）")
+    doctor.add_argument("--yes", action="store_true", help="配合 --fix 真正写盘（否则为 dry-run）")
     sub.add_parser(
         "migrate-records", help="把旧格式 ground_truth.md / graveyard.md 原文切块存入 .arch/records.json 待处理（幂等）"
     )
@@ -615,7 +620,7 @@ def main() -> None:
         elif args.cmd == "status":
             print(op_status())
         elif args.cmd == "doctor":
-            print(op_doctor())
+            print(op_doctor(fix=args.fix, dry_run=not args.yes))
         elif args.cmd == "migrate-records":
             print(op_migrate_records())
         elif args.cmd == "graveyard":

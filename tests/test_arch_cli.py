@@ -2834,6 +2834,60 @@ class DocsCommandSurfaceTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n".join(problems))
 
 
+class DoctorFixTest(EngineTestCase):
+    """doctor --fix：只修无争议项，默认 dry-run，落盘后复检为空。"""
+
+    def _corrupt_edges(self) -> None:
+        path = Path(".arch/graph.json")
+        graph = json.loads(path.read_text(encoding="utf-8"))
+        first = dict(graph["edges"][0])
+        graph["edges"].append(dict(first))
+        loop = dict(first)
+        loop["from"] = loop["to"] = graph["nodes"][0]["id"]
+        graph["edges"].append(loop)
+        path.write_text(json.dumps(graph, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def test_dry_run_reports_but_keeps_file(self) -> None:
+        self._corrupt_edges()
+        before = Path(".arch/graph.json").read_text(encoding="utf-8")
+        out = arch_cli.op_doctor(fix=True)
+        self.assertIn("删除重复边", out)
+        self.assertIn("dry-run", out)
+        self.assertEqual(Path(".arch/graph.json").read_text(encoding="utf-8"), before)
+
+    def test_apply_removes_self_loop_and_duplicate(self) -> None:
+        self._corrupt_edges()
+        out = arch_cli.op_doctor(fix=True, dry_run=False)
+        self.assertIn("已修复", out)
+        graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        pairs = [(e["from"], e["to"]) for e in graph["edges"]]
+        self.assertEqual(len(pairs), len(set(pairs)), pairs)
+        self.assertNotIn(("entry_input", "entry_input"), pairs)
+        self.assertNotIn("删除重复边", arch_cli.op_doctor(fix=True))
+
+    def test_readme_only_mode_still_lists_fixes(self) -> None:
+        self._corrupt_edges()
+        out = arch_cli.op_doctor()
+        self.assertIn("可自动修复", out)
+        self.assertIn("--fix --yes", out)
+
+    def test_stale_record_scope_cleaned_but_all_stale_left_alone(self) -> None:
+        arch_cli.op_verify("小票必须原图上传", "真机验证过")
+        records = json.loads(Path(".arch/records.json").read_text(encoding="utf-8"))
+        records["facts"][0]["scope"] = ["core_transform", "ghost_node"]
+        records["facts"].append(
+            {"id": "GT-99", "text": "孤立事实", "scope": ["ghost_a", "ghost_b"], "constraint": False}
+        )
+        Path(".arch/records.json").write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+        out = arch_cli.op_doctor(fix=True, dry_run=False)
+        self.assertIn("移除失效作用域 ghost_node", out)
+        self.assertIn("需人工 rescope", out)
+        after = json.loads(Path(".arch/records.json").read_text(encoding="utf-8"))
+        scopes = {f["id"]: f["scope"] for f in after["facts"]}
+        self.assertEqual(scopes["GT-01"], ["core_transform"])
+        self.assertEqual(scopes["GT-99"], ["ghost_a", "ghost_b"])
+
+
 class FocusNextRoundHintTest(EngineTestCase):
     """focus 末尾的下一轮建议：只摆事实，且洞为空时要给落地提示。"""
 
@@ -2889,9 +2943,7 @@ class OnboardingSmokeTest(EngineTestCase):
         )
         arch_cli.op_set_edge_contract("categorize", "final_output", "带类别的交易记录")
         arch_cli.op_collapse("final_output", "月度报表", "聚合支出", node_type="output")
-        arch_cli.op_add_node(
-            "budget_alert", "超支提醒", "待定", after_node="final_output", contract="月度合计"
-        )
+        arch_cli.op_add_node("budget_alert", "超支提醒", "待定", after_node="final_output", contract="月度合计")
         arch_cli.op_verify("热敏纸小票常褪色", "上传前必须本地裁剪")
 
         focus = arch_cli.op_focus("entry_input")
