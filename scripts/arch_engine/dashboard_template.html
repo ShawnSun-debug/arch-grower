@@ -381,6 +381,12 @@
     return e;
   }
   function trunc(s, n) { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  // 卡片副标题优先取第一句：截断在半个分句里比不显示还难懂。
+  function firstSentence(s, n) {
+    var raw = String(s == null ? '' : s).trim();
+    var cut = raw.split(/[。！？；\n]/)[0];
+    return trunc(cut || raw, n);
+  }
   function shq(s) { s = String(s); return /^[A-Za-z0-9_.:\/-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'"; }
 
   var ROOT_GRAPH = (DATA && DATA.graph) || {};
@@ -574,7 +580,12 @@
     var w = textW(label, (n.role === 'hub' ? '800 16px ' : '650 15px ') + FONT) + 47 + iconW + 8;
     var tw = tagW(tagFor(n).text) + 24;
     w = Math.max(w, tw);
-    return Math.round(Math.min(280, Math.max(138, w)));
+    // 第二行的说明也要放得下，否则会被省略号吃掉，等于没写。
+    if (n.spec) {
+      var sw = textW(firstSentence(n.spec, 40), '500 11.5px ' + FONT) + 36;
+      w = Math.max(w, Math.min(310, sw));
+    }
+    return Math.round(Math.min(310, Math.max(138, w)));
   }
 
   function currentScopeId() { return state.scopeStack.length ? state.scopeStack[state.scopeStack.length - 1] : ''; }
@@ -1325,12 +1336,12 @@
         tag = h('span', 'tag', 'IDEA · 一句话想法'); tag.style.setProperty('--t', '#fff3b8');
         row.appendChild(tag); row.appendChild(h('span', 'dot'));
         row.appendChild(h('span', 'label', trunc(title, 22)));
-        el.appendChild(h('span', 'sub', trunc(seedText, 46)));
+        el.appendChild(h('span', 'sub', firstSentence(seedText, 40)));
         el.title = seedText;
       } else if (special === 'boundary') {
         el.classList.add('boundary');
         row.appendChild(h('span', 'label', n.label));
-        if (n.contract) el.appendChild(h('span', 'sub', trunc(n.contract, 46)));
+        if (n.contract) el.appendChild(h('span', 'sub', firstSentence(n.contract, 30)));
         el.title = (n.dir === 'in' ? '父层输入端口：' : '父层输出端口：') + n.other + (n.contract ? '\n契约：' + n.contract : '');
       } else {
         var t = tagFor(n);
@@ -1368,7 +1379,7 @@
         }
         if (id === nextFocus) row.appendChild(h('span', 'next-pill', '下一个决定'));
         // 第二行用 spec 原文做通俗说明，悬停仍是全文。
-        if (n.spec && n.status !== 'super_node') el.appendChild(h('span', 'sub', trunc(n.spec, 46)));
+        if (n.spec && n.status !== 'super_node') el.appendChild(h('span', 'sub', firstSentence(n.spec, 40)));
         el.title = displayLabel(n) + (n.spec ? '\n' + n.spec : '') + (n.status === 'super_node' ? '\n（双击进入子系统）' : '');
       }
       el.addEventListener('click', function (ev) { ev.stopPropagation(); select(id); });

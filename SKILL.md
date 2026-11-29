@@ -57,7 +57,7 @@ MCP 宿主（stdio 服务端，用 `ARCH_ROOT` 钉住项目根）的注册方式
 1. **初始化**：`init` 生成带 3 个待定节点（🟡）的流水线骨架。
 2. **取切片**：读当前焦点的 1-Hop 上下文（🟢 已定 / 🟡 待定 / ⚪ 储备）。`focus` 末尾的「下一轮建议」已按拓扑排好候选洞，并标出 spec 未决词与卡开发的待办。
 3. **给权衡**：按 `references/grilling.md` 问清该节点的需求边界，再给**核心权衡 A/B** 及各自代价（例：「低延迟允许丢帧」vs「高可靠背压重试」）。需要全局视角时 `export-ui` 导出看板并给出路径。
-4. **用户确认后固化**：`collapse` 写节点规范；`connect` 补连线（`--kind feedback` 表示回流）、`disconnect` 移除、`set-edge-contract` 改契约。
+4. **用户确认后固化**：`collapse` 写节点规范——**第一句用人话**（"把文件切成多块同时下载，断了能接着下"），看板会把这句当卡片副标题直接显示；术语、参数、边界条件放到后面的句子。`connect` 补连线（`--kind feedback` 表示回流）、`disconnect` 移除、`set-edge-contract` 改契约。
 5. **改结构**：发散想法 `add-node --status fog`；下线 `deactivate`（无法缝合时引擎留占位节点）；接回 `activate`；新节点可带 `--stage`、`--role entry|exit`。
 6. **贯通之后才升级**：出现折叠/子系统护栏告警、系统本质是星形或环形、或返回 `[ADVANCED_MODE_REQUIRED]` 时，先读 `references/advanced.md`，向用户说明理由，同意后 `config --mode advanced`。不要为"以后可能用到"提前升级。
 7. **落地校验**：子代理交回的执行回执用 `apply-receipt <回执.json>` 应用——它核验 `files` 里的文件存在、`tests` 点名的测试函数存在，全部通过才写 `impl`/`verify`，任一项不符**整体拒收**。不要用 `set-node-state --impl built` 手写状态跳过证据。
