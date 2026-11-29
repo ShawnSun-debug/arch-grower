@@ -2246,5 +2246,19 @@ class PatchOrphanScopeTest(EngineTestCase):
         self.assertNotIn("作用域仍指向已删除的节点", out)
 
 
+class VersionFlagTest(EngineTestCase):
+    def test_version_prints_engine_version_without_touching_the_project(self) -> None:
+        cli = str(Path(__file__).resolve().parent.parent / "scripts" / "arch_cli.py")
+        before = Path(".arch/graph.json").read_bytes()
+
+        res = subprocess.run([sys.executable, cli, "--version"], capture_output=True)
+
+        self.assertEqual(res.returncode, 0, res.stderr.decode("utf-8", "replace"))
+        text = res.stdout.decode("utf-8", "replace")
+        self.assertIn("arch-grower", text)
+        self.assertIn(arch_cli.ENGINE_VERSION, text)
+        self.assertEqual(before, Path(".arch/graph.json").read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()

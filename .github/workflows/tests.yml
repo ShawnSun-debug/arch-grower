@@ -1,0 +1,30 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.13"]
+        include:
+          # 中间版本只在 Linux 上覆盖一遍，够抓 3.10/3.13 之间的行为差异。
+          - os: ubuntu-latest
+            python-version: "3.11"
+          - os: ubuntu-latest
+            python-version: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      # 零第三方依赖：没有 requirements.txt，也不需要 pip install。
+      # 刻意不设 PYTHONIOENCODING，让 Windows 作业真正验证管道编码修复。
+      - name: Run the suite
+        run: python -m unittest discover -s tests -v

@@ -99,6 +99,10 @@ def main() -> None:
         description="Autoregressive Architecture State Machine CLI",
         epilog="标 [advanced] 的命令需要 advanced 模式：arch config --mode advanced（basic 模式只走流水线最小路径）。",
     )
+    parser.add_argument(
+        "--version", action="version", version=f"arch-grower {ENGINE_VERSION}",
+        help="打印引擎版本后退出",
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_boot = sub.add_parser("bootstrap", help="将零依赖 CLI 引擎拷贝到当前项目的 .arch/scripts/ 下直接运行")

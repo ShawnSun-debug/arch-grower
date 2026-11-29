@@ -108,8 +108,8 @@
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
 | **T1** | **测试套件不可用**（见 1.2）。根因是每个写操作 spawn git | `common.py:253-264`、`:311-347` | **已实现**（2026-11-29）：`ARCH_SHADOW=off` 让快照变成空操作；测试默认 off，需要真相照的用例用 `shadow_tests` / `@with_shadow` 精确打开。**实测 25min+ → 43.2s，177 例全绿** | 已完成 |
-| **T2** | **无 CI**。177 个测试零自动化，Windows 专属缺陷（G1/G2/G3）不可能被发现 | 无 `.github/` | GH Actions matrix：win + ubuntu × 3.10–3.13，跑 unittest + 管道编码冒烟 + MCP 中文 e2e | 1d |
-| **T3** | **无 `--version`**。`ENGINE_VERSION="0.2.0"` 存在但 `arch --version` 退出 2 | `common.py:11`、`arch_cli.py:62-67` | argparse `action="version"` | 0.2d |
+| **T2** | **无 CI**。177 个测试零自动化，Windows 专属缺陷（G1/G2/G3）不可能被发现 | 无 `.github/` | **已完成**：`.github/workflows/tests.yml`，三平台 × 3.10/3.13（ubuntu 另加 3.11/3.12），跑完整 unittest。**刻意不设 `PYTHONIOENCODING`**，让 Windows 作业真正验证管道编码修复。零依赖所以无需 pip 步骤。**未在本地验证过**：工作流只能在 GitHub 上首次运行时确认 | 已完成 |
+| **T3** | **无 `--version`**。`ENGINE_VERSION="0.2.0"` 存在但 `arch --version` 退出 2 | `common.py:11`、`arch_cli.py:62-67` | **已完成**：`arch --version` → `arch-grower 0.2.0`，argparse `action="version"`，不读项目文件 | 已完成 |
 | **T4** | **版本只写不读**。bootstrap 写 `.arch/scripts/VERSION`，之后无人比对，升级只能重跑 bootstrap | `graph_ops.py:174` | `status` 比对内嵌版本，过期提示重跑 bootstrap | 0.5d |
 | **T5** | **无 pyproject**（无 console_scripts、无 lint 配置、无 package-data） | 仓库根 | pyproject 作版本单一来源 + `arch-grower=…:main` + 带模板；**不要加 requirements.txt**（零依赖是卖点） | 1d |
 | **T6** | **bootstrap 不内嵌 MCP 服务端**，自包含性缺口 | `graph_ops.py:160-173` | 一并拷 `arch_mcp.py` | 0.5d |
