@@ -173,7 +173,37 @@ def _apply_focus_budget(out: List[str], full: bool, budget: int) -> str:
     return "\n".join(kept)
 
 
+def _violation_note() -> str:
+    """One line when the graph has violations, so warn mode is visible off the CLI.
+
+    In `warn` mode violations only reached stderr, which an MCP client never
+    shows: the agent saw a clean success on a graph that was written with
+    violations. Reading the views is the moment to say so.
+    """
+    from .invariants import invariants_mode, validate_graph  # lazy: keeps the import graph flat
+
+    mode = invariants_mode()
+    if mode == "off":
+        return ""
+    violations = validate_graph(_load_graph(), _load_config_if_any())
+    if not violations:
+        return ""
+    errors = sum(1 for v in violations if v.severity == "error")
+    tail = "strict 模式下这些写入会被拒绝" if mode != "strict" else "当前 strict：这些写入会被拒绝"
+    return (
+        f"⚠ 图结构有 {len(violations)} 条违例（{errors} 硬错误 / {len(violations) - errors} 软告警，"
+        f"ARCH_INVARIANTS={mode}）。arch doctor 查看详情与修复命令；{tail}。"
+    )
+
+
 def op_focus(node_id: Optional[str] = None, scope: str = "", full: bool = False, budget: int = 0) -> str:
+    """Current focus slice, prefixed with a violation summary when the graph has one."""
+    note = _violation_note()
+    text = _focus_text(node_id, scope=scope, full=full, budget=budget)
+    return f"{note}\n\n{text}" if note else text
+
+
+def _focus_text(node_id: Optional[str] = None, scope: str = "", full: bool = False, budget: int = 0) -> str:
     graph = _load_graph()
     cfg = _load_config()
     container, c_nodes, c_edges, depth, path = _resolve_container(graph, scope)
@@ -541,6 +571,9 @@ def op_status() -> str:
     depth = _max_subtree_depth(graph["nodes"])
 
     out = [f"=== 项目状态 · step {graph.get('step', 0)} ==="]
+    note = _violation_note()
+    if note:
+        out.append(note)
     out.append(
         f"模式、拓扑与预设：mode={cfg['mode']} · topology={_container_topology(graph)} · preset={cfg['preset']} · "
         f"嵌套深度 {depth}/{cfg['max_depth']} · 链长上限 {cfg['max_chain_len']}"

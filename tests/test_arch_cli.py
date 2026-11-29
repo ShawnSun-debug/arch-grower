@@ -2533,6 +2533,51 @@ class RequiredArgsDeclarationTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
+class WarnModeVisibilityTest(EngineTestCase):
+    """warn 模式下的违例只进 stderr，MCP 调用方看不到——视图必须自己报出来。"""
+
+    def _set_mode(self, mode: str) -> None:
+        os.environ["ARCH_INVARIANTS"] = mode
+        self.addCleanup(os.environ.pop, "ARCH_INVARIANTS", None)
+
+    def _inject_self_loop(self) -> None:
+        from arch_engine.common import _write_graph
+
+        graph = arch_cli._load_graph()
+        graph["edges"].append(
+            {"from": "entry_input", "to": "entry_input", "contract": "TBD", "kind": "primary"}
+        )
+        _write_graph(graph)  # 绕过校验，模拟一个已经被写坏的图
+
+    def test_focus_reports_violations_in_warn_mode(self) -> None:
+        self._set_mode("warn")
+        self._inject_self_loop()
+
+        out = arch_cli.op_focus()
+
+        self.assertIn("条违例", out)
+        self.assertIn("ARCH_INVARIANTS=warn", out)
+        self.assertIn("arch doctor", out)
+
+    def test_status_reports_violations_too(self) -> None:
+        self._set_mode("warn")
+        self._inject_self_loop()
+
+        self.assertIn("条违例", arch_cli.op_status())
+
+    def test_clean_graph_gets_no_note(self) -> None:
+        self._set_mode("warn")
+
+        self.assertNotIn("条违例", arch_cli.op_focus())
+        self.assertNotIn("条违例", arch_cli.op_status())
+
+    def test_off_mode_silences_it(self) -> None:
+        self._set_mode("off")
+        self._inject_self_loop()
+
+        self.assertNotIn("条违例", arch_cli.op_focus())
+
+
 class CommitRollbackTest(EngineTestCase):
     """图前进而快照失败，会让 fork 出现历史缺口——必须退回写盘前。"""
 
