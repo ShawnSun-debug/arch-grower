@@ -8,4 +8,11 @@ set -e
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 PY="${PYTHON:-python}"
 command -v "$PY" >/dev/null 2>&1 || PY=python3
+# lint 先跑、失败直接拦：比等 1 分钟测试跑完才发现要快。
+# ruff 是检查工具不是运行依赖，缺了就跳过（CI 会跑），不强制安装。
+if command -v ruff >/dev/null 2>&1; then
+  ruff check scripts tests
+else
+  echo "pre-commit: ruff 未安装，跳过 lint（CI 会跑）" >&2
+fi
 exec "$PY" -m unittest discover -s tests
