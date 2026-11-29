@@ -65,7 +65,7 @@
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
 | **R1** | **`fork` 静默回滚用户源码**。**实测**：`src/impl.py` 从 `v2` 被改回 `v1`，`rc=0`，输出只说「已成功安全回滚…（已保留所有避坑记录与项目预设）」，**从未提及源码被改** | `graph_ops.py:513`、`common.py:293-308` | **已完成**：回滚前后逐字节比对已绑定源码，输出列出真正被改写的文件；新增回归测试 `test_fork_reports_rewritten_source_files` | 已完成 |
-| **R2** | **写盘非原子**。单次 `write_text`，`records.json` 与 3 个 md 分 4 次写；中断即留下截断 JSON，之后所有命令 `JSONDecodeError` 裸栈 | `common.py:358-363`、`records.py:111-114` | 全部改成 tmp + `os.replace`；records 与 md 全部就绪后再统一落盘 | 0.5d |
+| **R2** | **写盘非原子**。单次 `write_text`，`records.json` 与 3 个 md 分 4 次写；中断即留下截断 JSON，之后所有命令 `JSONDecodeError` 裸栈 | `common.py:358-363`、`records.py:111-114` | **已完成**：`_atomic_write`（临时文件 + `os.replace`），graph/config/records 与生成的 md 全部走它；新增 `AtomicWriteTest` | 已完成 |
 | **R3** | **warn 模式把坏图写盘并打快照**。**实测**注入 I3 自环：stderr 打印 `[GraphInvariant:I3]…(error)` 但 `rc=0`，`step=2`，自环持久化，还生成了快照 | `invariants.py:207-226`、`kernel.py:578-586` | 默认改 strict 前必须先有 `doctor`（见 R4）；过渡期把违规计数写进 `status` 输出 | 0.5d |
 | **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | 复用 `validate_graph` / `Violation` / `_load_config_if_any` / `GraphTx.commit(strict=True)`；补"违规 → 修复建议"映射 | 2d |
 | **R5** | **`commit-node` 不校验文件存在**。**实测** `--file-path src/does_not_exist.py` 返回 `rc=0`，节点记 `built`，快照里没有该文件 | `graph.py:801-803`、`common.py:326-329` | 文件不存在即报错，并回显解析后的绝对路径 | 0.5d |
@@ -91,8 +91,8 @@
 
 | 编号 | 问题 | 证据 | 建议 | 量 |
 | :--- | :--- | :--- | :--- | :-- |
-| **M1** | **坏 JSON 帧静默丢弃**。**实测** 8 个请求只回 7 个，坏帧没有 `-32700` 响应 → 客户端永久等待 | `arch_mcp.py:812-815` | 回 `{"error":{"code":-32700,"id":null}}` | 0.5d |
-| **M2** | **没有 `ping`**。**实测** 返回 `-32601 Method not found: ping`，而 MCP 要求 ping 返回空结果 → 客户端健康检查可能判死 | `arch_mcp.py:867-868` | 实现 ping | 0.2d |
+| **M1** | **坏 JSON 帧静默丢弃**。**实测** 8 个请求只回 7 个，坏帧没有 `-32700` 响应 → 客户端永久等待 | `arch_mcp.py:812-815` | **已完成**：坏帧回 -32700（id 为 null），不再静默丢弃；新增 `McpProtocolTest` | 已完成 |
+| **M2** | **没有 `ping`**。**实测** 返回 `-32601 Method not found: ping`，而 MCP 要求 ping 返回空结果 → 客户端健康检查可能判死 | `arch_mcp.py:867-868` | **已完成**：`ping` 返回空 result，不再落到 -32601 | 已完成 |
 | **M3** | **缺参报错不可用**。**实测** 缺 `label` 时返回 `Internal Error: 'label'`（KeyError 的 repr），没有工具名、没有必填项 | `arch_mcp.py:859-866`、`:606-618` | 按 `inputSchema` 预校验，给出可操作错误 | 1d |
 | **M4** | **`inputSchema` 必填项不全**：`arch_open` 只 required `action`（add 还需 question/kind/owner）；`commit_node` 只 required `node_id`（实际需要 file_path） | `arch_mcp.py:353-370`、`:494-508` | 条件 required / `oneOf` | 0.5d |
 | **M5** | **错误文本泄漏 CLI 语法**：MCP 调用者被告知用 `--file-path`、`arch config --mode advanced`，这些在 MCP 里跑不通 | `graph_ops.py:446`、`:402`、`arch_mcp.py:851-858` | 错误里给 MCP 工具名 + 参数 | 0.5d |
@@ -154,6 +154,8 @@
 | 迁移旧项目 | 已压成一行指针（好范例，继续套用） | — | 保持 |
 
 目标：**≈2600 字符（−51%）**，结构建议 6 节：硬约束 / 图模型与 `.arch` 布局 / 命令面（指向 `--help`）/ 记录分型 / 一轮推演的操作顺序 / 指针到 `references/`。
+
+**已完成（2026-11-29）**：5349 → **2607** 非空白字符（−51.3%），103 → 49 行。补齐「禁止直接覆写 `graph.json`/`records.json`」硬约束；开箱卡片 726 字符压成一行三选一；`python3` 改为 `python`；参数表交给 `--help`。已同步到 `~/.dsh/skills/arch-grower/SKILL.md`。
 
 ### 7.3 判断标准（给后续维护用）
 
