@@ -1,0 +1,11 @@
+#!/bin/sh
+# Guardrail: run the whole suite before committing.
+# Full suite ~1 minute: 写图用例默认 ARCH_SHADOW=off（见 AGENTS.md）。
+# Skip once with: git commit --no-verify
+set -e
+# Git exports these for the hook process; they must not leak into the suite
+# (the shadow-Git tests would otherwise operate on the host repository).
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
+PY="${PYTHON:-python}"
+command -v "$PY" >/dev/null 2>&1 || PY=python3
+exec "$PY" -m unittest discover -s tests

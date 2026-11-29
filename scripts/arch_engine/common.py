@@ -269,7 +269,10 @@ def _shadow_enabled() -> bool:
 
 def _run_shadow_git(args: List[str], check: bool = True) -> subprocess.CompletedProcess:
     _migrate_legacy_shadow_git()
-    env = os.environ.copy()
+    # A parent Git process — a hook, a GUI, `git -C`, an IDE — exports GIT_DIR /
+    # GIT_INDEX_FILE / GIT_WORK_TREE. Inheriting them would point the shadow
+    # repository at the host repository's index and corrupt both.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_DIR"] = str(SHADOW_GIT_DIR.resolve())
     env["GIT_WORK_TREE"] = str(Path(".").resolve())
     return subprocess.run(
@@ -277,6 +280,8 @@ def _run_shadow_git(args: List[str], check: bool = True) -> subprocess.Completed
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=check,
     )
 
