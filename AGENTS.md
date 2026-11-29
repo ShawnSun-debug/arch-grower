@@ -9,7 +9,7 @@
 - **理解已有设计取舍**：`docs/plans/graph-kernel-refactor.md`（图内核 `GraphTx`、不变式 I1–I11、事务与快照）。
 - **接手待办**：`docs/plans/improvement-roadmap.md`（按严重度排序，每条带 `file:line` 证据与工作量）。
 - **agent 行为契约**：`SKILL.md`；进阶流程（拓扑、热替换、现实约束）在 `references/`。
-- **看板**：`scripts/dashboard_template.html` 是单文件模板，导出逻辑在 `scripts/arch_engine/dashboard.py`。
+- **看板**：`scripts/arch_engine/dashboard_template.html` 是单文件模板（放在包内以便随 wheel 一起分发），导出逻辑在 `scripts/arch_engine/dashboard.py`。
 
 ## 约定
 

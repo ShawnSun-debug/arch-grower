@@ -157,7 +157,7 @@ def op_bootstrap(target_dir: str = "") -> str:
         return f"CLI 脚本已内置在当前项目目录：{dst_scripts}（版本 {ENGINE_VERSION}），可直接运行 python3 .arch/scripts/arch_cli.py。"
 
     dst_scripts.mkdir(parents=True, exist_ok=True)
-    for filename in ("arch_cli.py", "arch_mcp.py", "dashboard_template.html"):
+    for filename in ("arch_cli.py", "arch_mcp.py"):
         src_file = src_scripts / filename
         if src_file.exists():
             shutil.copy2(src_file, dst_scripts / filename)

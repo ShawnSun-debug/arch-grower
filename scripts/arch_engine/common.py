@@ -24,7 +24,7 @@ GROUNDING_FILE = ARCH_DIR / "grounding.json"
 # `.arch/` itself as a nested git repository when GIT_WORK_TREE is the project root.
 SHADOW_GIT_DIR = ARCH_DIR / "shadow.git"
 LEGACY_SHADOW_GIT_DIR = ARCH_DIR / ".git"
-DASHBOARD_TEMPLATE = Path(__file__).resolve().parent.parent / "dashboard_template.html"
+DASHBOARD_TEMPLATE = Path(__file__).resolve().parent / "dashboard_template.html"
 
 # Only state files belong in Shadow Git snapshots; vendored `.arch/scripts/`
 # and generated `.arch/dashboard.html` stay outside so `fork` never rolls back

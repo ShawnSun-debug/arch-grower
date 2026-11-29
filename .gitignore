@@ -11,3 +11,8 @@ __pycache__/
 .venv/
 venv/
 ENV/
+
+# Packaging artifacts (pyproject.toml 存在，`pip wheel .` 会产出这些)
+build/
+dist/
+*.egg-info/

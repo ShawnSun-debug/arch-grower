@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arch-grower"
+description = "渐进式架构推演工具：零第三方依赖的 CLI 与 MCP 服务端"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+dependencies = []
+keywords = ["architecture", "mcp", "agent", "design-tree"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Design",
+]
+
+[project.scripts]
+arch-grower = "arch_cli:main"
+arch-grower-mcp = "arch_mcp:serve_stdio"
+
+# 源码布局：代码在 scripts/ 下，而不是 src/；arch_cli 与 arch_mcp 是顶层模块，
+# 引擎是包。保持这个映射，仓库内的相对路径与安装后的导入路径才能同时成立。
+[tool.setuptools]
+package-dir = { "" = "scripts" }
+py-modules = ["arch_cli", "arch_mcp"]
+packages = ["arch_engine"]
+
+# 看板模板在 arch_engine 包内，随 wheel 一起分发（export-ui 离线可用）。
+[tool.setuptools.package-data]
+arch_engine = ["dashboard_template.html"]
+
+# 版本号唯一来源：arch_engine.common.ENGINE_VERSION（同时写进 .arch/scripts/VERSION）。
+[tool.setuptools.dynamic]
+version = { attr = "arch_engine.common.ENGINE_VERSION" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["tests/fuzz_ops.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]

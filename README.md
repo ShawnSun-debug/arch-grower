@@ -194,7 +194,7 @@ arch-grower/
 ├── scripts/
 │   ├── arch_cli.py          # CLI 入口：参数解析与命令分发（uv run --no-project scripts/arch_cli.py ...）
 │   ├── arch_mcp.py          # 标准 Stdio MCP (Model Context Protocol) 服务端
-│   ├── dashboard_template.html  # export-ui 使用的单文件看板模板（零外部依赖，离线可用）
+│   ├── dashboard_template.html  # export-ui 使用的单文件看板模板（随包分发，零外部依赖，离线可用）
 │   └── arch_engine/         # 纯标准库引擎，依赖自上而下单向
 │       ├── common.py        # 路径与上限、ArchEngineError、Shadow Git、graph.json 读写
 │       ├── graph.py         # 拓扑、折叠模块、最小闭环、连线溯源、节点状态、漂移检测
@@ -331,6 +331,21 @@ arch export-ui
 ```
 
 用 `arch <子命令> --help` 查询参数。已落地项目的修改流程见[执行与变更手册](references/execution_and_hotswap.md)。
+
+---
+
+### 方式三：安装为命令行工具（可选）
+
+仓库自带 `pyproject.toml`，可按标准 Python 包安装，得到两个入口：
+
+```bash
+pipx install .          # 或 pip install .
+arch-grower --version   # 0.2.0，版本号取自 arch_engine.common.ENGINE_VERSION
+arch-grower focus       # 在任意 .arch 项目目录下使用
+arch-grower-mcp         # 同 arch_mcp.py，供 MCP 宿主直接调用
+```
+
+**零第三方依赖不受影响**：`pip install` 不会拉进任何运行时依赖，装完仍然只用标准库。看板模板随 wheel 一起分发，`export-ui` 在离线下同样可用。
 
 ---
 
