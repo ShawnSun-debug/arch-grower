@@ -2533,6 +2533,27 @@ class RequiredArgsDeclarationTest(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
+class BootstrapSelfContainedTest(EngineTestCase):
+    """内嵌目录必须能独立跑起来：只有 CLI 不够，MCP 服务端也是入口。"""
+
+    def test_bootstrap_embeds_a_runnable_mcp_server(self) -> None:
+        out = arch_cli.op_bootstrap()
+        self.assertIn("arch_mcp.py", out)
+
+        embedded = Path(".arch/scripts/arch_mcp.py")
+        self.assertTrue(embedded.exists(), "bootstrap 必须一并内嵌 MCP 服务端")
+        self.assertTrue(Path(".arch/scripts/arch_engine").is_dir())
+
+        frame = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+        proc = subprocess.run(
+            [sys.executable, str(embedded)], input=frame, capture_output=True, timeout=60,
+        )
+
+        self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace")[:400])
+        [resp] = [json.loads(l) for l in proc.stdout.decode("utf-8").splitlines() if l.strip()]
+        self.assertEqual(resp["result"], {}, "内嵌的那份服务端必须真的能应答")
+
+
 class WarnModeVisibilityTest(EngineTestCase):
     """warn 模式下的违例只进 stderr，MCP 调用方看不到——视图必须自己报出来。"""
 

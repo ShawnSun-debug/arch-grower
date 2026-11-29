@@ -98,7 +98,7 @@
 | **M5** | **错误文本泄漏 CLI 语法**：MCP 调用者被告知用 `--file-path`、`arch config --mode advanced`，这些在 MCP 里跑不通 | `graph_ops.py:446`、`:402`、`arch_mcp.py:851-858` | **已完成**：没有逐条改 30 处提示（手改必漂移），而是在 MCP 边界翻译——错误文本同时含 `arch …` 与 `--` 时自动附一行「把 `arch <命令>` 换成 `arch_<命令>`、`--flag value` 换成下划线字段」。实测 `allow_feedback=false` 下的反馈边报错已带上该说明；纯中文错误不加料 | 已完成 |
 | **M6** | **配置文件损坏 → 整个 MCP 进程死**。**实测** `config.json=[]` 时第一帧 `tools/list` 无响应、进程 `rc=1`。根因比"没包 try"更窄：`_project_mode` 只捕 `ValueError`（解析失败），而 `[]` 是**合法 JSON**，`raw.get` 抛 `AttributeError` 后直接冲出 `serve_stdio` 的 `for` | `arch_mcp.py:883`、`:888`、`common.py:204-213` | **已完成**：`_read_config_raw` 永不抛且保证返回 dict（供 `tools/list` 用）；`_load_config` 改抛可操作错误（点明是顶层类型问题 + 删除即可回落默认）；`_load_config_if_any` 不再吞掉损坏（写入按项目配置校验，不再静默按默认值）；`tools/list`/`mode_before`/非对象帧各自兜底。`arch doctor` 新增「配置：损坏」体检。实测损坏后连发两帧仍全部应答 | 已完成 |
 | **M7** | **warn 告警在 MCP 下不可见**（只进 stderr，不进 tool result）→ 「先观察一个版本」实际观察不到 | `invariants.py:232`、`views.py:op_focus/op_status` | **已完成**：`focus` 与 `status` 现在都带一行违例摘要（硬错误/软告警分计 + `arch doctor` 指引 + 当前模式的含义），`ARCH_INVARIANTS=off` 时静默。**实测** warn 模式下带自环的图，MCP 调 `arch_focus` 返回的**第一行**就是「⚠ 图结构有 1 条违例…」，而 stderr 为空——正是原先拿不到的那条信息。`focus` 用薄包装实现，避免为加一行提示去改它的三条返回路径 | 已完成 |
-| **M8** | **输出无截断/分页**：单个 text blob，`tools/list` 无 cursor | `arch_mcp.py:842-848` | 加 `limit`/`offset` | 1d |
+| **M8** | **输出无截断/分页**：单个 text blob，`tools/list` 无 cursor | `arch_mcp.py:_tools_for_mode` | **已实测，判定不成立，不做**：`tools/list` 33 个工具共 16579 字符（单工具最大 1024）；40 条记录时 `facts --all` 2369、`open list` 2200、`status` 409 字符。为 2KB 级输出实现 cursor 分页是纯开销。真正的体积风险（`focus` 切片、`export-task` 引用内联）早已由字符预算与 C7 的空字段省略覆盖 | 已核销 |
 | **M9** | **无帧长上限**：超长行走整行读入；stdin 非法 UTF-8 → `UnicodeDecodeError`；stdout `BrokenPipe` 未捕获 | `arch_mcp.py:_serve_frames`、`:serve_stdio` | **已完成**：① `MAX_FRAME_CHARS = 4M`，超长帧回 `-32600` 并丢弃到行尾重同步（**实测** 5MB 帧从"照单全收"变为明确拒绝）；② 断连静默退出——**实测** 客户端关管道原来是 `rc=120` + 13 行 traceback，现在 `rc=0`、stderr 为空。注意 Windows 抛的是 `OSError(EINVAL)` 而非 `BrokenPipeError`，两者都要接。③ **非法 UTF-8 早已不成立**：`_configure_stdio` 的 `errors="replace"` 让它变成 `-32700`，实测 `rc=0`。为此还发现 `_project_mode` 之外没有别的地方会因输入崩掉 | 已完成 |
 
 ---
@@ -112,7 +112,7 @@
 | **T3** | **无 `--version`**。`ENGINE_VERSION="0.2.0"` 存在但 `arch --version` 退出 2 | `common.py:11`、`arch_cli.py:62-67` | **已完成**：`arch --version` → `arch-grower 0.2.0`，argparse `action="version"`，不读项目文件 | 已完成 |
 | **T4** | **版本只写不读**。bootstrap 写 `.arch/scripts/VERSION`，之后无人比对，升级只能重跑 bootstrap | `graph_ops.py:174` | **部分完成**：`arch doctor` 已比对内嵌版本并提示重跑 bootstrap；`status` 输出尚未纳入 | 待续 |
 | **T5** | **无 pyproject**（无 console_scripts、无 lint 配置、无 package-data） | 仓库根 | pyproject 作版本单一来源 + `arch-grower=…:main` + 带模板；**不要加 requirements.txt**（零依赖是卖点） | 1d |
-| **T6** | **bootstrap 不内嵌 MCP 服务端**，自包含性缺口 | `graph_ops.py:160-173` | 一并拷 `arch_mcp.py` | 0.5d |
+| **T6** | **bootstrap 不内嵌 MCP 服务端**，自包含性缺口 | `graph_ops.py:160` | **已完成**：`arch_mcp.py` 现在一并拷入 `.arch/scripts/`，成功提示也点明内嵌的服务端入口。**实测**内嵌的那份可直接应答 `ping`（有测试常驻），不再出现「CLI 能用、MCP 起不来」的半自包含 | 已完成 |
 | **T7** | `fuzz_ops.py` 无 `__main__` guard，导入即跑并 `os.chdir` | `fuzz_ops.py:15-16`、`:54` | 包进 `main()` | 0.2d |
 | **T8** | **文档即接口但无校验**。README 结构树只列 1 个测试文件（实际 4 个 + fuzz） | `README.md:209-213` | doc-command parity 测试：解析 subparsers，断言 SKILL/references 里的 `arch <cmd>` 都存在 | 1d |
 

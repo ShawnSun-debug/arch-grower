@@ -157,7 +157,7 @@ def op_bootstrap(target_dir: str = "") -> str:
         return f"CLI 脚本已内置在当前项目目录：{dst_scripts}（版本 {ENGINE_VERSION}），可直接运行 python3 .arch/scripts/arch_cli.py。"
 
     dst_scripts.mkdir(parents=True, exist_ok=True)
-    for filename in ("arch_cli.py", "dashboard_template.html"):
+    for filename in ("arch_cli.py", "arch_mcp.py", "dashboard_template.html"):
         src_file = src_scripts / filename
         if src_file.exists():
             shutil.copy2(src_file, dst_scripts / filename)
@@ -174,7 +174,9 @@ def op_bootstrap(target_dir: str = "") -> str:
     (dst_scripts / "VERSION").write_text(f"{ENGINE_VERSION}\n", encoding="utf-8")
     return (
         f"已将 arch-grower CLI 引擎（v{ENGINE_VERSION}）内嵌至：{dst_scripts}\n"
-        "后续在项目根目录直接运行：python3 .arch/scripts/arch_cli.py <命令>（无需 uv --no-project，且不会被 Shadow Git 纳入快照）。"
+        "后续在项目根目录直接运行：python3 .arch/scripts/arch_cli.py <命令>"
+        "（无需 uv --no-project，且不会被 Shadow Git 纳入快照）。\n"
+        "MCP 服务端同样已内嵌：python3 .arch/scripts/arch_mcp.py（stdio JSON-RPC）。"
     )
 
 
