@@ -41,6 +41,30 @@ SHADOW_STATE_FILES = (
 )
 
 MAX_ACTIVE_HOLES = 4  # `init` seeds a 3-node walking skeleton, so the cap must leave it one slot of headroom
+
+# File-format version of .arch/graph.json and .arch/records.json — NOT the
+# engine version (that one lives in ENGINE_VERSION / .arch/scripts/VERSION).
+# Bump it only when an older engine could misread a newer file.
+SCHEMA_VERSION = 1
+
+
+def _check_schema(data: Dict[str, Any], name: str) -> None:
+    """Refuse a state file written by a newer engine.
+
+    A missing `version` means the earliest format, which every engine reads. A
+    *newer* version is the dangerous case: an old engine would silently drop the
+    fields it does not know and then write the file back, destroying them.
+    """
+    version = data.get("version")
+    if version is None:
+        return
+    if not isinstance(version, int) or version > SCHEMA_VERSION:
+        raise ArchEngineError(
+            f"{name} 的结构版本 {version!r} 高于本引擎支持的 {SCHEMA_VERSION}。\n"
+            "JIT 指令：这个项目由更新版本的 arch-grower 创建。请更新引擎后重试"
+            "（arch bootstrap，或用新版本重新拷贝 scripts/）。"
+            "不要手工改 version 字段——那会让旧引擎静默丢掉它不认识的数据。"
+        )
 MAX_UNFOLDED_SOLID = 7
 DEFAULT_GLOBAL_FACT_LIMIT = 3000   # characters of active `global` facts before warning
 REF_WHOLE_FILE_LIMIT = 4000        # a ref without '#section' is inlined only when this small
@@ -380,7 +404,9 @@ def _load_graph() -> Dict[str, Any]:
         raise ArchEngineError(
             "未找到 .arch/graph.json。请先调用 arch_init 初始化项目骨架。"
         )
-    return json.loads(GRAPH_FILE.read_text(encoding="utf-8"))
+    data = json.loads(GRAPH_FILE.read_text(encoding="utf-8"))
+    _check_schema(data, ".arch/graph.json")
+    return data
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -406,7 +432,10 @@ def _atomic_write(path: Path, text: str) -> None:
 
 def _write_graph(data: Dict[str, Any]) -> None:
     """Write graph.json as is. Callers must have validated it (see kernel.GraphTx)."""
-    _atomic_write(GRAPH_FILE, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    payload = dict(data)
+    if not payload.get("version"):
+        payload["version"] = SCHEMA_VERSION
+    _atomic_write(GRAPH_FILE, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
 
 
 def _load_config_if_any() -> Optional[Dict[str, Any]]:

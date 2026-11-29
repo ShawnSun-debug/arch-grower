@@ -226,7 +226,7 @@
 
 | # | 问题 | 证据 | 建议 | 工作量 |
 | :--- | :--- | :--- | :--- | :--- |
-| **S1** | **状态文件没有 schema 版本**。`graph.json` / `records.json` 无 version 字段，`common.py` 里只有 `_migrate_legacy_shadow_git` 处理影子目录布局。结构一旦变更，就无法区分「老文件」与「坏文件」 | `common.py:_load_graph`、`common.py:243` | 顶层加 `schema: 1`；加载时缺省视为 1、写出时补齐。先只做骨架，不做任何迁移。**越晚做越贵**，因为老项目将无法与新项目区分 | 2h |
+| **S1** | **状态文件的结构版本无人校验**。`records.json` 一直写着 `version: 1`（`_new_records`），但没有任何代码读它；`graph.json` 则连字段都没有。于是旧引擎打开新版文件会静默丢掉不认识的字段、再写回时把它们抹掉 | `common.py:_load_graph`、`records.py:_new_records` | **已完成**：`SCHEMA_VERSION = 1` 成为唯一来源，两个文件统一用 `version` 字段；缺失视为最早格式，**高于本引擎则直接拒绝并提示升级**（这是真正有保护作用的部分）。`graph.json` 首次写入自动补 version，`records.json` 写盘前同样兜底 | 已完成 |
 | **S2** | **blocking 的未决 decision 不阻止派活**。`references/grilling.md` 要求「未决 blocking 项存在时不要 export-task」，但引擎不检查，靠 agent 自觉 | `views.py:op_export_task`、`references/grilling.md` | `op_export_task` 检查该节点作用域内的 blocking open items，存在即拒绝并列出 ID；给 `--force` 逃生。这是 grilling 从「建议」变成「约束」的最后一环 | 0.5d |
 | **S3** | **md 双写是结构债**。`records.json` 与 3 个 md 双写，为此养了 `_pending_md_edits` 手改检测、`migrate-records` 导入、`legacy` 分块待处理一整套子系统，全为弥合两份真相 | `records.py:_save_records`、`migration.py`、`record_ops.py:op_legacy` | 长期把 md 降级为**纯导出**（生成但不回读），砍掉 legacy 分支。**不建议现在动**：需先有 S1 的 schema 兜底，否则迁移路径没有安全网 | 3d |
 

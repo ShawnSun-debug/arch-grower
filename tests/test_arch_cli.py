@@ -2301,5 +2301,49 @@ class HoleCircuitBreakerTest(EngineTestCase):
         self.assertIn("idea", [n["id"] for n in arch_cli._load_graph()["nodes"]])
 
 
+class SchemaVersionTest(EngineTestCase):
+    """A state file from a newer engine must be refused, never silently rewritten."""
+
+    def test_graph_gets_a_version_on_first_write(self) -> None:
+        self.collapse("entry_input")
+        raw = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        self.assertEqual(raw["version"], 1)
+
+    def test_newer_graph_version_is_refused_with_a_clear_message(self) -> None:
+        path = Path(".arch/graph.json")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw["version"] = 99
+        path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_focus()
+
+        msg = str(ctx.exception)
+        self.assertIn("99", msg)
+        self.assertIn("高于本引擎支持", msg)
+        self.assertIn("bootstrap", msg)
+
+    def test_newer_records_version_is_refused(self) -> None:
+        path = Path(".arch/records.json")
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        rec["version"] = 99
+        path.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_focus()
+
+        self.assertIn("records.json", str(ctx.exception))
+
+    def test_missing_version_is_treated_as_the_earliest_format(self) -> None:
+        path = Path(".arch/graph.json")
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw.pop("version", None)
+        path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
+
+        arch_cli.op_focus()  # 不抛
+        self.collapse("entry_input")  # 下一次写入补回版本号
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["version"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

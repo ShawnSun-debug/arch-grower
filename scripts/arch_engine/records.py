@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 from .common import (
     ArchEngineError, DEFAULT_GLOBAL_FACT_LIMIT, GRAVEYARD_FILE, GROUND_TRUTH_FILE,
-    OPEN_ITEMS_FILE, RECORDS_FILE, _atomic_write,
+    OPEN_ITEMS_FILE, RECORDS_FILE, SCHEMA_VERSION, _atomic_write, _check_schema,
 )
 from .graph import _find_any_node, _iter_all_nodes
 
@@ -86,6 +86,7 @@ def _new_records() -> Dict[str, Any]:
 
 def _read_records() -> Dict[str, Any]:
     data = json.loads(RECORDS_FILE.read_text(encoding="utf-8"))
+    _check_schema(data, ".arch/records.json")
     base = _new_records()
     data.setdefault("version", base["version"])
     settings = data.setdefault("settings", {})
@@ -111,6 +112,7 @@ def _load_records(for_write: bool = False) -> Dict[str, Any]:
 def _save_records(rec: Dict[str, Any]) -> None:
     # Render everything before touching the disk, then commit each file
     # atomically: an interrupted write must not leave truncated JSON behind.
+    rec.setdefault("version", SCHEMA_VERSION)
     rendered = _rendered_files(rec)
     _atomic_write(RECORDS_FILE, json.dumps(rec, indent=2, ensure_ascii=False) + "\n")
     for path, text in rendered.items():
