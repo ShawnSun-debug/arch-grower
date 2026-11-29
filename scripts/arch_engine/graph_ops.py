@@ -437,6 +437,37 @@ def op_add_node(
     return f"已添加节点 '{node_id}' ({status})。\n\n" + op_focus(node_id if status == "hole" else None, scope=scope)
 
 
+def _check_bound_files(files: List[str]) -> None:
+    """A bound file must exist.
+
+    `commit-node` marks a node `built` and snapshots it. Anchoring that to a path
+    nobody wrote makes drift detection read green forever: the node claims an
+    implementation that is not on disk, and every later `fork` re-checks a file
+    that will never change.
+    """
+    missing: List[str] = []
+    dirs: List[str] = []
+    for raw in files:
+        path = Path(raw)
+        if not path.exists():
+            missing.append(f"{raw}  →  {path.resolve()}")
+        elif path.is_dir():
+            dirs.append(f"{raw}  →  {path.resolve()}")
+
+    if not missing and not dirs:
+        return
+
+    lines = ["commit-node 拒绝绑定这些路径，本次修改未写入："]
+    lines += [f"  - 不存在：{m}" for m in missing]
+    lines += [f"  - 是目录，应指向具体文件：{d}" for d in dirs]
+    lines.append(
+        "JIT 指令：确认 worker 实际把文件写到了哪里——常见原因是路径相对项目根还是子目录不一致、"
+        "或写进了项目外的临时目录。路径相对于项目根目录；确认文件存在后再 commit-node。"
+        "确实要预绑定尚未创建的文件，先建出文件（空文件也可以）。"
+    )
+    raise ArchEngineError("\n".join(lines))
+
+
 def op_commit_node(node_id: str, file_path: Union[str, List[str]], scope: str = "") -> str:
     tx = GraphTx()
     node = tx.container(scope).get(node_id, allow_super=False)
@@ -444,6 +475,7 @@ def op_commit_node(node_id: str, file_path: Union[str, List[str]], scope: str = 
     files = [f.strip() for f in files if f and f.strip()]
     if not files:
         raise ArchEngineError("commit-node 至少需要一个 --file-path。")
+    _check_bound_files(files)
 
     tag = f"node-{node_id}-s{tx.bump():02d}"
     _store_files(node, files)

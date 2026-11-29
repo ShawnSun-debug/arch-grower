@@ -315,6 +315,7 @@ def _related_records(rec: Dict[str, Any], keys: set, global_open: str = "blockin
         (sum(1 for f in active if not _is_global(f)) - len(facts), "条节点/阶段事实", "arch facts --all"),
         (len(rec["graveyard"]) - len(graves), "条墓志", "arch facts --all"),
         (len(open_all) - len(opens), "条待办项", "arch open list"),
+        (len(_superseded_ids(rec)), "条已被取代的事实", "arch facts --with-superseded"),
     ]
     hidden = [h for h in hidden if h[0] > 0]
     if hidden:

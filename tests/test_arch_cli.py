@@ -2161,5 +2161,64 @@ class ContextBudgetTest(EngineTestCase):
         self.assertIn("content", full["ref_sections"][1])
 
 
+class CommitNodeFileTest(EngineTestCase):
+    """commit-node must not anchor a 'built' node to a file nobody wrote."""
+
+    def test_missing_file_is_refused_and_graph_is_untouched(self) -> None:
+        self.collapse("entry_input")
+        before = Path(".arch/graph.json").read_bytes()
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_commit_node("entry_input", "src/does_not_exist.py")
+
+        msg = str(ctx.exception)
+        self.assertIn("不存在", msg)
+        self.assertIn("does_not_exist.py", msg)
+        self.assertEqual(before, Path(".arch/graph.json").read_bytes(), "拒绝时必须不落盘")
+
+    def test_directory_is_refused(self) -> None:
+        self.collapse("entry_input")
+        Path("src").mkdir()
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_commit_node("entry_input", "src")
+
+        self.assertIn("目录", str(ctx.exception))
+
+    def test_existing_file_is_accepted(self) -> None:
+        self.collapse("entry_input")
+        Path("src").mkdir()
+        Path("src/impl.py").write_text("x = 1\n", encoding="utf-8")
+
+        out = arch_cli.op_commit_node("entry_input", "src/impl.py")
+
+        self.assertIn("已锚定", out)
+        self.assertIn("src/impl.py", out)
+
+    def test_superseded_facts_are_counted_not_silently_dropped(self) -> None:
+        from arch_engine.records import _read_records, _save_records
+
+        rec = _read_records()
+        rec["facts"].extend([
+            {
+                "id": "GT-01", "text": "旧结论", "constraint": "", "detail": "",
+                "scope": ["entry_input"], "source": "", "date": "2026-01-01",
+            },
+            {
+                "id": "GT-02", "text": "新结论", "constraint": "", "detail": "",
+                "scope": ["entry_input"], "source": "", "date": "2026-01-02",
+                "supersedes": ["GT-01"],
+            },
+        ])
+        _save_records(rec)
+
+        out = arch_cli.op_focus("entry_input")
+
+        self.assertIn("新结论", out)
+        self.assertNotIn("旧结论", out)
+        self.assertIn("已被取代", out)
+        self.assertIn("--with-superseded", out)
+
+
 if __name__ == "__main__":
     unittest.main()

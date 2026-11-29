@@ -68,7 +68,7 @@
 | **R2** | **写盘非原子**。单次 `write_text`，`records.json` 与 3 个 md 分 4 次写；中断即留下截断 JSON，之后所有命令 `JSONDecodeError` 裸栈 | `common.py:358-363`、`records.py:111-114` | **已完成**：`_atomic_write`（临时文件 + `os.replace`），graph/config/records 与生成的 md 全部走它；新增 `AtomicWriteTest` | 已完成 |
 | **R3** | **warn 模式把坏图写盘并打快照**。**实测**注入 I3 自环：stderr 打印 `[GraphInvariant:I3]…(error)` 但 `rc=0`，`step=2`，自环持久化，还生成了快照 | `invariants.py:207-226`、`kernel.py:578-586` | **已完成**：默认值翻成 `strict`（未知取值也回落到 strict，失败方向关）。报错信息改为指向 `arch doctor` 并说明 `ARCH_INVARIANTS=warn` 是显式逃生阀。`references/advanced.md`、`graph-kernel-refactor.md` 里「默认 warn」的说法同步更正 | 已完成 |
 | **R4** | **没有 `arch doctor`**。它是「warn → strict」和「I8/I11 升级为硬错误」的唯一前置，计划文档风险表里提过但没实现 | `docs/plans/graph-kernel-refactor.md:224` | **已完成**：`arch doctor`（只读）输出三段——图不变式违规 + 每条对应的修复命令、指向已不存在节点/阶段的记录作用域、运行环境（git / 影子快照 / 内嵌引擎版本漂移）。basic 模式可用，CLI 与 MCP `arch_doctor` 同面；顺带补齐 CLI 对 `ARCH_ROOT` 的支持（此前只有 MCP 认）。`--fix` 仍未做，见 §11 | 已完成 |
-| **R5** | **`commit-node` 不校验文件存在**。**实测** `--file-path src/does_not_exist.py` 返回 `rc=0`，节点记 `built`，快照里没有该文件 | `graph.py:801-803`、`common.py:326-329` | 文件不存在即报错，并回显解析后的绝对路径 | 0.5d |
+| **R5** | **`commit-node` 不校验文件存在**。**实测** `--file-path src/does_not_exist.py` 返回 `rc=0`，节点记 `built`，快照里没有该文件 | `graph.py:801-803`、`common.py:326-329` | **已完成**：不存在或指向目录一律拒写，回显解析后的绝对路径；校验在 `tx.bump()` 之前，拒绝时图、快照、`impl` 全都不动。真实文件照常锚定 | 已完成 |
 | **R6** | **图与 records 无引用完整性**。**实测** `patch remove_node b` 后 `fact.scope` 仍是 `["b"]`；`facts --node b` 报"节点不存在"，`status` 不提示 | `invariants.py:74-199`、`patch_ops.py:98-106` | patch 删节点前检查 facts/open_items 作用域；doctor 报孤儿 scope | 1d |
 | **R7** | **`fork`/`commit` 的一致性窗口**：`commit` 顺序是「校验 → 附属文件 → 写图 → 快照」，快照失败发生在写图**之后**，无 tag 对应新状态；`before_write` 无补偿 | `kernel.py:583-586`、`graph_ops.py:486-506` | 快照失败要能回滚图或安全重试；墓志延后到写图成功之后 | 1d |
 
@@ -126,7 +126,7 @@
 | :--- | :--- | :--- | :--- | :-- |
 | **C1** | **`focus` 无任何预算控制**。`neighbors`、`fog_backlog`、相关记录全部无切片 | `views.py:122`、`:123`、`:161-167` | **已完成**：邻居 / 连线 / 储备节点分别在上限处截断并给出 `arch focus --full` 与 `export-ui` 的展开方式；整套输出再有一道字符预算兜底（默认 8000，`--budget N` 可调）。实测裁剪前 20 邻居 + 20 储备的切片从 5.6KB 降到 1.9KB | 已完成 |
 | **C2** | **`export-task` refs 无聚合上限**。**实测** 11 条 ref → **205,119 字符**（内联 200,190），20 条约 400KB，直接撑爆 worker 上下文 | `refs.py:88-90`、`:107-108`、`views.py:236` | **已完成**：内联总量上限 30000 字符，超出后该条改为「未内联 + 按路径自取 + `--full` 提示」；卡片新增 `ref_budget` 字段报告实际内联量。单条 ref 的 `REF_SECTION_LIMIT` 仍独立生效 | 已完成 |
-| **C3** | **被取代（superseded）的事实完全静默**。`records.py:132-134` 直接过滤，`views.py:171-175` 不计入隐藏数 → 旧结论无痕迹 | `records.py:132-134` | 计数并给一行提示（`facts --all --with-superseded`） | 0.2d |
+| **C3** | **被取代（superseded）的事实完全静默**。`records.py:132-134` 直接过滤，`views.py:171-175` 不计入隐藏数 → 旧结论无痕迹 | `records.py:132-134` | **已完成**：`focus` 的隐藏计数改为包含被取代条数，并指向 `arch facts --with-superseded`。`op_facts` 原有的类似提示保留 | 已完成 |
 | **C4** | **global 预算只警告不截断**。**实测** 上限压到 100，告警出现但 5 条事实一条不少；且 `export-task` 完全不检查预算（**实测** 2,930 字符 globals 无告警进入 worker 卡片） | `records.py:141-158`、`views.py:236` | **已完成**：`_fit_global_facts` 真截断并报剩余条数，`focus` 与 `export-task` 共用同一预算；`export-task` 增加 `global_facts_omitted` 字段。首个事实即使超限也保留——只给一条约束好过一条都不给 | 已完成 |
 | **C5** | **预算口径偏低 9%**。`_fact_chars` 只算 `text+constraint+detail`，不含 id/作用域/来源前缀；**实测** 5 条事实少计 283 字符，线性放大 | `records.py:141-158` | **已完成**：`_fact_chars` 改为量 `_fact_line(...)` 的真实渲染长度。**实测** 单条 85 → 114 字符（短正文事实偏差更大，长正文收敛到 9% 附近） | 已完成 |
 | **C6** | **重复输出**：topology 表头（`views.py:87`）与 JSON（`:126`）100% 重叠；每条 ref 路径出现 2 次 | `views.py:87/126`、`graph.py:320` | 表头只给差异项 | 0.5d |
