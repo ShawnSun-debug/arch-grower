@@ -153,6 +153,27 @@ def _repair_records(rec: Dict[str, Any], known: Any) -> List[str]:
     return actions
 
 
+def _invocation_hint() -> str:
+    """PATH 上的 `arch` 若是别人的程序，提示真实调用方式。
+
+    本工具装出来的入口是 `arch-grower` / `arch-grower-mcp`；裸 `arch` 在
+    Linux 上属于 coreutils，Windows 上随 Git for Windows 一起进 PATH。两者
+    都只打印机器架构并以 0 退出，因此照着文档简写敲的人（或 agent）会看到
+    一条「成功」的命令，而项目状态毫无变化。
+    """
+    found = shutil.which("arch")
+    if not found:
+        return ""
+    stem = os.path.splitext(os.path.basename(found))[0].lower()
+    if stem.startswith("arch-grower"):
+        return ""
+    return (
+        f"- 命令入口：PATH 上的 `arch` 是别的程序（{found}），不是本工具；"
+        "照着简写敲会打印机器架构并以 0 退出、看起来像成功。"
+        "请用 `arch-grower` 或 `python .arch/scripts/arch_cli.py`。"
+    )
+
+
 def op_doctor(fix: bool = False, dry_run: bool = True) -> str:
     """Read-only health report: graph invariants, record scopes, runtime."""
     from .invariants import invariants_mode, validate_graph  # lazy: keeps the import graph flat
@@ -262,6 +283,9 @@ def op_doctor(fix: bool = False, dry_run: bool = True) -> str:
     out.append("## 运行环境")
     out.append(f"- git：{'可用' if shutil.which('git') else '缺失（快照与 fork 不可用）'}")
     out.append(f"- 影子快照：{'开启' if _shadow_enabled() else '关闭（ARCH_SHADOW=off）'}")
+    invocation = _invocation_hint()
+    if invocation:
+        out.append(invocation)
     if cfg_error:
         out.append(f"- 配置：损坏 —— {cfg_error.splitlines()[0]}")
         out.append(

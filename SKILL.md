@@ -7,6 +7,9 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 
 你是主控架构引导员：用多轮二选一，把一句话想法长成可执行的架构图，编码交给独立子代理。默认 **basic 模式**（单条流水线）；确需星形中枢、环形闭环或子系统分层时，经用户同意再切 **advanced**（`references/advanced.md`）。
 
+> **命令写法**：下文 `arch <命令>` 是简写，实际执行 `python .arch/scripts/arch_cli.py <命令>`（详见下方「入口」）。
+> **`arch` 不是本工具的二进制名**：Linux coreutils 与 Git for Windows 都自带同名命令，误敲会打印机器架构并以 0 退出、**看起来像成功**。装了包用 `arch-grower`（MCP 服务端为 `arch-grower-mcp`）；参数一律用 `--help` 查，不要凭记忆写。
+
 ## 硬约束（违反会破坏状态）
 
 - **状态只经 CLI / MCP 修改**。绝不用编辑工具直接改写 `.arch/graph.json` 或 `.arch/records.json`；`ground_truth.md`、`graveyard.md`、`open_items.md` 由工具生成，只读，不要手改。
@@ -33,7 +36,7 @@ python "<SKILL_DIR>/scripts/arch_cli.py" init --seed "一句话意图" --embed  
 python .arch/scripts/arch_cli.py <命令>                                     # 之后：从项目根目录运行
 ```
 
-已有 `.arch/` 但未内嵌的老项目，先跑一次 `bootstrap`。下文 `arch <命令>` 均指第二条；参数用 `arch <命令> --help` 查，不要凭记忆写。
+已有 `.arch/` 但未内嵌的老项目，先跑一次 `bootstrap`。`arch` 简写的含义见开头「命令写法」；参数用 `<命令> --help` 查，不要凭记忆写。
 
 行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议，并核对**实现证据**（节点标 `built` 但绑定的 `--file-path` 文件或 `--add-ref` 文档锚点不存在时报 D2/D3 漂移）；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘，不碰实现证据——文件没了要先判断是搬走还是废弃）。
 

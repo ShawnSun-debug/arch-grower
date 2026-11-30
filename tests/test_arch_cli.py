@@ -2225,6 +2225,33 @@ class DoctorTest(EngineTestCase):
         self.assertIn("ARCH_INVARIANTS=warn", out)
         self.assertIn("warn 模式下这些违规仍会被写盘", out)
 
+    def test_foreign_arch_on_path_is_called_out(self) -> None:
+        """coreutils / Git for Windows 的 `arch` 同名，误敲会静默成功。"""
+        import shutil as shutil_module
+
+        fake = r"C:\Program Files\Git\usr\bin\arch.exe"
+        real_which = shutil_module.which
+        with mock.patch(
+            "arch_engine.views.shutil.which",
+            side_effect=lambda name: fake if name == "arch" else real_which(name),
+        ):
+            out = arch_cli.op_doctor()
+
+        self.assertIn("不是本工具", out)
+        self.assertIn("arch-grower", out)
+
+    def test_our_own_launcher_is_not_flagged(self) -> None:
+        import shutil as shutil_module
+
+        real_which = shutil_module.which
+        with mock.patch(
+            "arch_engine.views.shutil.which",
+            side_effect=lambda name: "/usr/local/bin/arch-grower" if name == "arch" else real_which(name),
+        ):
+            out = arch_cli.op_doctor()
+
+        self.assertNotIn("不是本工具", out)
+
     def test_scope_pointing_at_missing_node_is_reported(self) -> None:
         path = Path(".arch") / "records.json"
         rec = json.loads(path.read_text(encoding="utf-8"))
