@@ -3527,6 +3527,59 @@ class ServeTest(unittest.TestCase):
             urllib.request.urlopen(self._url("/nope"), timeout=5)
         self.assertEqual(ctx.exception.code, 404)
 
+    def _post_error(self, path: str, payload: dict) -> tuple:
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._post_json(path, payload)
+        return ctx.exception.code, json.loads(ctx.exception.read().decode("utf-8"))
+
+    def test_collapse_fills_a_hole_from_the_dashboard(self) -> None:
+        rev = self._get_json("/api/data")["rev"]
+
+        status, body = self._post_json(
+            "/api/collapse",
+            {"node": "entry_input", "label": "小票照片", "spec": "用户上传的小票图片", "rev": rev},
+        )
+
+        self.assertEqual(status, 200)
+        self.assertEqual(body["rev"], rev + 1, "折叠后版本号必须递增，页面据此判断视图新鲜度")
+        graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        node = next(item for item in graph["nodes"] if item["id"] == "entry_input")
+        self.assertEqual(node["status"], "solid")
+        self.assertEqual(node["label"], "小票照片")
+
+    def test_collapse_rejects_a_stale_view(self) -> None:
+        """多标签页并发时，基于旧视图的折叠必须被拒，而不是静默覆盖。"""
+        rev = self._get_json("/api/data")["rev"]
+
+        code, body = self._post_error(
+            "/api/collapse",
+            {"node": "core_transform", "label": "算账", "spec": "按月出报表", "rev": rev - 1},
+        )
+
+        self.assertEqual(code, 409)
+        self.assertIn("过期", body["error"])
+        graph = json.loads(Path(".arch/graph.json").read_text(encoding="utf-8"))
+        node = next(item for item in graph["nodes"] if item["id"] == "core_transform")
+        self.assertNotEqual(node.get("label"), "算账", "被拒的请求不得落盘")
+
+    def test_collapse_requires_node_label_and_spec(self) -> None:
+        rev = self._get_json("/api/data")["rev"]
+
+        code, body = self._post_error(
+            "/api/collapse", {"node": "final_output", "label": "", "spec": "补全输出", "rev": rev}
+        )
+
+        self.assertEqual(code, 400)
+        self.assertIn("label", body["error"])
+
+    def test_collapse_requires_rev_for_optimistic_concurrency(self) -> None:
+        code, body = self._post_error(
+            "/api/collapse", {"node": "final_output", "label": "报表", "spec": "月度报表"}
+        )
+
+        self.assertEqual(code, 400)
+        self.assertIn("rev", body["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

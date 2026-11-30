@@ -1771,10 +1771,55 @@ __ARCH_LIVE_INJECT__
       vRow.appendChild(b);
     });
     box.appendChild(vRow);
+    if (n.status === 'hole' || n.status === 'fog') {
+      box.appendChild(collapseEditor(n));
+    }
     if (!window.__ARCH_LIVE__) {
       box.appendChild(h('div', 'p-note', '这是静态导出，只读；用 arch serve 打开就能在这里直接改。'));
     }
     return box;
+  }
+
+  function collapseEditor(n) {
+    var box = h('div', 'p-edit');
+    box.appendChild(h('div', 'p-edit-label', '折叠这个空洞（直接写回图）'));
+    var label = h('input');
+    label.type = 'text';
+    label.placeholder = '节点名，例如 小票识别';
+    label.style.cssText = 'width:100%;box-sizing:border-box;padding:4px 6px;margin-bottom:4px;';
+    var spec = h('textarea');
+    spec.placeholder = '一句话说清它负责什么';
+    spec.rows = 2;
+    spec.style.cssText = 'width:100%;box-sizing:border-box;padding:4px 6px;margin-bottom:6px;resize:vertical;';
+    var btn = h('button', 'st-btn', '折叠并写回');
+    btn.type = 'button';
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      pushCollapse(n.id, label.value, spec.value);
+    });
+    box.appendChild(label);
+    box.appendChild(spec);
+    box.appendChild(btn);
+    return box;
+  }
+
+  function pushCollapse(id, label, spec) {
+    if (!window.__ARCH_LIVE__) { toast('静态导出为只读'); return; }
+    if (!label.trim() || !spec.trim()) { toast('名字和说明都要填'); return; }
+    var payload = { node: id, label: label.trim(), spec: spec.trim() };
+    // 带上页面加载时的版本号：多标签页并发时，服务端据此拒绝基于旧视图的写。
+    if (typeof window.__ARCH_REV__ === 'number') payload.rev = window.__ARCH_REV__;
+    fetch('/api/collapse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+    }).then(function (res) {
+      if (!res.ok) { toast(res.data && res.data.error ? res.data.error : '折叠失败'); return; }
+      toast('已折叠');
+      archPoll(true);
+    }).catch(function () { toast('连不上看板服务'); });
   }
 
   function pushNodeState(id, patch) {

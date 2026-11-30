@@ -2,9 +2,11 @@
 
 只用标准库 `http.server`，与静态导出版共用同一份 payload 与模板。
 
-写操作**刻意只开放**节点的实现状态与验证等级：
-结构编辑（collapse / 连边 / 加节点）仍需走 CLI 与 MCP，以免看板绕开
-不变式校验、作用域检查与回执核验。看板是观察窗口，不是第二套写入面。
+写操作**刻意只开放**节点的实现状态与验证等级，外加一条收窄的结构编辑：
+`POST /api/collapse` 可以把空洞折成实现节点。它必须带上页面加载时的 `rev`，
+与当前版本不符就返回 409 而不落盘；写盘仍走 `op_collapse`，不变式校验、作用域
+检查与回执核验照旧生效。连边、加节点、unfold 等其余结构编辑仍需走 CLI 与 MCP，
+看板是观察窗口 + 一个受限入口，不是第二套写入面。
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from urllib.parse import urlparse
 
 from .common import ArchEngineError, _load_graph
 from .dashboard import build_payload, render_html
-from .graph_ops import op_set_node_state
+from .graph_ops import op_collapse, op_set_node_state
 
 # 看板能直接改图，所以只允许绑定在本机回环地址上。
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -68,10 +70,8 @@ def make_handler(host: str, port: int) -> type:
                 return
             self._json(404, {"error": "not found"})
 
-        def do_POST(self) -> None:  # noqa: N802 - http.server 约定
-            if urlparse(self.path).path != "/api/node-state":
-                self._json(404, {"error": "not found"})
-                return
+        def _read_json(self) -> Dict[str, Any] | None:
+            """读 JSON 请求体；不合法时已回 400 并返回 None。"""
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except (TypeError, ValueError):
@@ -80,9 +80,60 @@ def make_handler(host: str, port: int) -> type:
                 body = json.loads(self.rfile.read(length) or b"{}")
             except (ValueError, TypeError):
                 self._json(400, {"error": "请求体不是合法 JSON"})
-                return
+                return None
             if not isinstance(body, dict):
                 self._json(400, {"error": "请求体必须是 JSON 对象"})
+                return None
+            return body
+
+        def _collapse(self, body: Dict[str, Any]) -> None:
+            """看板里把空洞折成实现节点。
+
+            与 CLI 的差别：页面可能开了多个标签，用户看到的是旧视图。因此要求
+            带上页面加载时的 rev，与当前 rev 不符就拒绝，而不是静默覆盖别人的
+            修改——写盘本身仍走 op_collapse，不变式与回执校验照旧生效。
+            """
+            node_id = str(body.get("node") or "").strip()
+            label = str(body.get("label") or "").strip()
+            spec = str(body.get("spec") or "").strip()
+            if not node_id:
+                self._json(400, {"error": "缺少 node"})
+                return
+            if not label:
+                self._json(400, {"error": "缺少 label"})
+                return
+            if not spec:
+                self._json(400, {"error": "缺少 spec"})
+                return
+            try:
+                expected = int(body.get("rev"))
+            except (TypeError, ValueError):
+                self._json(400, {"error": "缺少 rev：请带上页面加载时的版本号，避免覆盖他人的修改"})
+                return
+            current = _current_rev()
+            if expected != current:
+                self._json(
+                    409,
+                    {"error": f"视图已过期（页面 rev={expected}，当前 rev={current}），请刷新后再折叠"},
+                )
+                return
+            try:
+                message = op_collapse(node_id, label=label, spec=spec)
+            except ArchEngineError as exc:
+                self._json(409, {"error": str(exc)})
+                return
+            self._json(200, {"rev": _current_rev(), "message": message})
+
+        def do_POST(self) -> None:  # noqa: N802 - http.server 约定
+            path = urlparse(self.path).path
+            if path not in ("/api/node-state", "/api/collapse"):
+                self._json(404, {"error": "not found"})
+                return
+            body = self._read_json()
+            if body is None:
+                return
+            if path == "/api/collapse":
+                self._collapse(body)
                 return
             node_id = str(body.get("node") or "").strip()
             impl = str(body.get("impl") or "").strip()
