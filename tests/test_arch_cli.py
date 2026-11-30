@@ -442,6 +442,19 @@ class ExportUiTest(EngineTestCase):
         self.assertIn("window.__ARCH_LIVE__", page)
         self.assertIn("function archPoll(", page)
 
+    def test_placeholders_never_collide_with_live_globals(self) -> None:
+        """占位符与 window.__ARCH_* 同名时，replace 会把前端脚本一起改坏。"""
+        template = (
+            Path(__file__).resolve().parents[1] / "scripts" / "arch_engine" / "dashboard_template.html"
+        ).read_text(encoding="utf-8")
+        placeholders = set(re.findall(r"(?<!window\.)__ARCH_[A-Z_]+__", template))
+        live_globals = set(re.findall(r"window\.(__ARCH_[A-Za-z_]+)", template))
+        self.assertTrue(placeholders, "模板里应有占位符")
+        self.assertFalse(
+            placeholders & live_globals,
+            f"占位符与 JS 全局变量重名：{sorted(placeholders & live_globals)}",
+        )
+
     def test_node_text_cannot_break_out_of_the_data_script(self) -> None:
         arch_cli.op_collapse("entry_input", "</script><script>alert(1)</script>", "a < b && c")
         page = self.export()

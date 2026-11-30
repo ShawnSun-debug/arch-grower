@@ -8,6 +8,18 @@
   arch-grower multi-topology dashboard template, rendered by `arch_cli.py export-ui`,
   which fills in the page title and the embedded JSON payload. Single file, no
   network access. All node text is inserted with textContent, never as HTML.
+
+  改这个文件先看索引（函数名 grep 定位，行号会漂移，别记行号）：
+    CSS 变量 / 主题        :root
+    卡片结构与副标题        .node / .node-row / .node .sub
+    布局常量与宽度          NODE_H / ROW_H / nodeWidth
+    卡片渲染                makeNode（含 seed / boundary / 普通节点三个分支）
+    详情面板                renderPanel（状态编辑器在 stateEditor）
+    状态推送                pushNodeState → POST /api/node-state
+    画布缩放与平移          apply / zoomAt / wheel 监听
+    活看板轮询              archPoll / saveView / restoreView（文件末尾）
+  占位符只有三个，全部以 __ARCH_ 前缀且以 __ 结尾：TITLE / DATA / LIVE_INJECT。
+  不要新增与 window.__ARCH_* 同名的占位符——replace 会把 JS 变量一起吃掉。
 -->
 <style>
   :root {
