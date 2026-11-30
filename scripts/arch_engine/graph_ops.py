@@ -32,6 +32,7 @@ from .common import (
     _shadow_enabled,
     _today,
     _tracked_arch_extras,
+    check_spec,
 )
 from .graph import (
     IMPL_LEVELS,
@@ -299,6 +300,7 @@ def op_collapse(
     scope: str = "",
 ) -> str:
     _reject_manual_super_type(node_type)
+    spec = check_spec(spec)
     if role:
         _validate_node_role(role)
     tx = GraphTx()
@@ -447,6 +449,7 @@ def op_add_node(
     scope: str = "",
 ) -> str:
     _reject_manual_super_type(node_type)
+    spec = check_spec(spec)
     ekind = _validate_edge_kind(edge_kind) if edge_kind else ""
     nrole = _validate_node_role(role)
 

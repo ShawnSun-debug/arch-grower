@@ -75,6 +75,28 @@ class EngineTestCase(unittest.TestCase):
 
 
 class WalkingSkeletonTest(EngineTestCase):
+    def test_spec_over_limit_is_rejected_with_actionable_error(self) -> None:
+        """看板右侧只放一句话职责，防止 agent 把整段设计塞进 spec。"""
+        long_spec = "把用户上传的小票图片先做透视校正，再切成条带送入 OCR，逐行识别金额、商户与时间，" * 2
+
+        with self.assertRaises(arch_cli.ArchEngineError) as ctx:
+            arch_cli.op_collapse("entry_input", label="小票识别", spec=long_spec)
+
+        message = str(ctx.exception)
+        self.assertIn("80", message)
+        self.assertIn("一句话", message)
+        # 拒绝要发生在写盘之前：图必须保持原样。
+        graph = json.loads((Path(".arch") / "graph.json").read_text(encoding="utf-8"))
+        node = next(item for item in graph["nodes"] if item["id"] == "entry_input")
+        self.assertEqual(node["status"], "hole")
+
+    def test_spec_at_limit_is_accepted(self) -> None:
+        spec = "识" * 80
+
+        out = arch_cli.op_collapse("entry_input", label="小票识别", spec=spec)
+
+        self.assertIn("entry_input", out)
+
     def test_not_ready_while_final_output_is_hole(self) -> None:
         self.collapse("entry_input")
         out = self.collapse("core_transform")
@@ -3571,6 +3593,17 @@ class ServeTest(unittest.TestCase):
 
         self.assertEqual(code, 400)
         self.assertIn("label", body["error"])
+
+    def test_collapse_rejects_an_overlong_spec(self) -> None:
+        rev = self._get_json("/api/data")["rev"]
+
+        code, body = self._post_error(
+            "/api/collapse",
+            {"node": "final_output", "label": "报表", "spec": "报" * 81, "rev": rev},
+        )
+
+        self.assertEqual(code, 400)
+        self.assertIn("80", body["error"])
 
     def test_collapse_requires_rev_for_optimistic_concurrency(self) -> None:
         code, body = self._post_error(

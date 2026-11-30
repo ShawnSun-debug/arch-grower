@@ -23,42 +23,43 @@
 -->
 <style>
   :root {
-    --bg: #eef1f6;
-    --dot: #c8d2e0;
+    --bg: #faf9f5;
+    --dot: #e7e2d7;
     --surface: #ffffff;
-    --ink: #0d1420;
-    --shadow: #0d1420;
-    --muted: #495463;
-    --line: #0d1420;
-    --accent: #1d4ed8;
-    --feedback: #0f766e;
-    --amber: #f5b301;
-    --amber-soft: #fff1c9;
-    --amber-stripe: #fde68a;
-    --amber-line: #b45309;
-    --fog: #dbe3ee;
-    --fog-stripe: #eff4fa;
-    --fog-line: #8595ad;
-    --coral: #dc4c3f;
-    --tag-ink: #0d1420;
+    --ink: #141413;
+    --shadow: #2b2620;
+    --muted: #6b6862;
+    --line: #ddd7cb;
+    --accent: #d97757;
+    --feedback: #3f6f63;
+    --amber: #e9a23b;
+    --amber-soft: #fbefdd;
+    --amber-stripe: #f7e3c3;
+    --amber-line: #b4762a;
+    --fog: #e9e5dd;
+    --fog-stripe: #f3f0e9;
+    --fog-line: #a9a49a;
+    --coral: #c15f3c;
+    --tag-ink: #141413;
     --font: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    --display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Songti SC", "Noto Serif SC", serif;
     --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
     color-scheme: light;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #1b1916; --dot: #38342d; --surface: #2a2722; --ink: #efe8da; --shadow: #000;
-      --muted: #a69e8e; --line: #d8d0c0; --feedback: #45c7ba;
-      --amber-soft: #4a3d1c; --amber-stripe: #5c4b1f; --amber-line: #e0b043;
-      --fog: #3b374a; --fog-stripe: #312e3d; --fog-line: #8f85bd;
+      --bg: #1f1e1d; --dot: #34322e; --surface: #262624; --ink: #f2efe6; --shadow: #000;
+      --muted: #a8a29a; --line: #3b3934; --accent: #e08c68; --feedback: #6fbfae;
+      --amber-soft: #3a2f1d; --amber-stripe: #4a3b22; --amber-line: #e0b043;
+      --fog: #33312d; --fog-stripe: #2b2926; --fog-line: #7e7a72; --coral: #e0755a;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #1b1916; --dot: #38342d; --surface: #2a2722; --ink: #efe8da; --shadow: #000;
-    --muted: #a69e8e; --line: #d8d0c0; --feedback: #45c7ba;
-    --amber-soft: #4a3d1c; --amber-stripe: #5c4b1f; --amber-line: #e0b043;
-    --fog: #3b374a; --fog-stripe: #312e3d; --fog-line: #8f85bd;
+    --bg: #1f1e1d; --dot: #34322e; --surface: #262624; --ink: #f2efe6; --shadow: #000;
+    --muted: #a8a29a; --line: #3b3934; --accent: #e08c68; --feedback: #6fbfae;
+    --amber-soft: #3a2f1d; --amber-stripe: #4a3b22; --amber-line: #e0b043;
+    --fog: #33312d; --fog-stripe: #2b2926; --fog-line: #7e7a72; --coral: #e0755a;
     color-scheme: dark;
   }
 
@@ -350,6 +351,46 @@
     .zoombar { bottom: auto; top: 214px; }
     .zoombar .hint { display: none; }
   }
+
+  /* ---------- Claude 画风覆盖层 ----------
+     原样式表是「粗墨边 + 硬投影」的蓝图风。这里只做覆盖、不改上面的规则，
+     想回到旧画风删掉本段即可。低对比细边、柔和投影、衬线标题。 */
+  .node {
+    border-width: 1px; border-color: var(--line); border-radius: 13px;
+    box-shadow: 0 1px 2px rgba(20, 20, 19, .05), 0 6px 16px rgba(20, 20, 19, .04);
+    font-weight: 600;
+  }
+  .node:hover { box-shadow: 0 2px 5px rgba(20, 20, 19, .07), 0 10px 24px rgba(20, 20, 19, .07); }
+  .node.selected {
+    transform: translate(-1px, -1px);
+    box-shadow: 0 2px 6px rgba(20, 20, 19, .08), 0 14px 30px rgba(20, 20, 19, .10);
+    outline-width: 2px; outline-offset: 3px;
+  }
+  .node .dot { border-width: 1.5px; }
+  .tag {
+    border-width: 1px; border-color: var(--line); border-radius: 999px;
+    font-weight: 600; letter-spacing: .05em; box-shadow: none; background: var(--surface);
+  }
+  .next-pill, .impl-pill { border-width: 1px; border-color: var(--line); box-shadow: none; font-weight: 600; }
+  .st-btn { border-width: 1px; border-color: var(--line); font-weight: 600; }
+  .st-btn.on { border-color: var(--accent); }
+  .p-edit { border-top: 1px solid var(--line); }
+  .box { border-radius: 10px; border: 1px solid var(--line); }
+  .spec-clamp {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; line-height: 1.6;
+  }
+  .spec-clamp.spec-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+  .toast { background: #141413; border-radius: 10px; font-weight: 500; letter-spacing: .01em; }
+  /* 边线原本与 --line 同色，新配色下 --line 太浅，改用更深的线色保可读性 */
+  .edge { stroke: var(--fog-line); }
+  .edge.skeleton { stroke: var(--muted); }
+  input, textarea, select {
+    border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+    background: var(--surface); color: var(--ink); font: inherit;
+  }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  h1, h2, h3, .p-title, .brand, .p-kicker { font-family: var(--display); letter-spacing: -.01em; }
 </style>
 </head>
 <body>
@@ -1788,9 +1829,13 @@ __ARCH_LIVE_INJECT__
     label.placeholder = '节点名，例如 小票识别';
     label.style.cssText = 'width:100%;box-sizing:border-box;padding:4px 6px;margin-bottom:4px;';
     var spec = h('textarea');
-    spec.placeholder = '一句话说清它负责什么';
+    spec.placeholder = '一句话说清它负责什么（最多 80 字）';
     spec.rows = 2;
-    spec.style.cssText = 'width:100%;box-sizing:border-box;padding:4px 6px;margin-bottom:6px;resize:vertical;';
+    spec.maxLength = 80;
+    spec.style.cssText = 'width:100%;box-sizing:border-box;padding:4px 6px;margin-bottom:2px;resize:vertical;';
+    var count = h('div', 'p-note', '0/80');
+    count.style.marginBottom = '6px';
+    spec.addEventListener('input', function () { count.textContent = spec.value.length + '/80'; });
     var btn = h('button', 'st-btn', '折叠并写回');
     btn.type = 'button';
     btn.addEventListener('click', function (ev) {
@@ -1799,6 +1844,7 @@ __ARCH_LIVE_INJECT__
     });
     box.appendChild(label);
     box.appendChild(spec);
+    box.appendChild(count);
     box.appendChild(btn);
     return box;
   }
@@ -1874,6 +1920,27 @@ __ARCH_LIVE_INJECT__
     }
   }
 
+  // 历史数据里可能存着整段 spec。默认只显示两行、点开才展开；写入端已经有
+  // 80 字上限（common.SPEC_MAX_CHARS），这里负责兜住旧数据。
+  function specBlock(text) {
+    var wrap = h('div', 'spec-wrap');
+    var body = h('div', 'box spec-clamp', text);
+    wrap.appendChild(body);
+    if (text.length <= 80) { return wrap; }
+    var open = false;
+    var btn = h('button', 'st-btn', '展开全文（' + text.length + ' 字）');
+    btn.type = 'button';
+    btn.style.marginTop = '6px';
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      open = !open;
+      body.classList.toggle('spec-open', open);
+      btn.textContent = open ? '收起' : '展开全文（' + text.length + ' 字）';
+    });
+    wrap.appendChild(btn);
+    return wrap;
+  }
+
   function renderPanel() {
     panel.textContent = '';
     var n = state.selected && state.selected.indexOf('__') !== 0 ? byId.get(state.selected) : null;
@@ -1918,7 +1985,7 @@ __ARCH_LIVE_INJECT__
       if (n.id === nextFocus) info.push('→ 引擎建议的下一个决定');
       if (skeleton && skeleton.indexOf(n.id) >= 0) info.push('✓ 位于最小闭环上');
       section('状态').appendChild(h('div', 'box mono', info.join('\n')));
-      section('规范 · SPEC').appendChild(h('div', 'box', n.spec || '无描述'));
+      section('规范 · SPEC').appendChild(specBlock(n.spec || '无描述'));
       if (n.status === 'super_node') {
         var kids = section('子系统节点 · ' + childCount(n));
         listOrEmpty(kids, (n.children || []).map(function (ch) { return displayLabel(ch) + '（' + ch.id + ' · ' + ch.status + '）'; }), '无');

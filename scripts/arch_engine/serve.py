@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict
 from urllib.parse import urlparse
 
-from .common import ArchEngineError, _load_graph
+from .common import SPEC_MAX_CHARS, ArchEngineError, _load_graph
 from .dashboard import build_payload, render_html
 from .graph_ops import op_collapse, op_set_node_state
 
@@ -104,6 +104,12 @@ def make_handler(host: str, port: int) -> type:
                 return
             if not spec:
                 self._json(400, {"error": "缺少 spec"})
+                return
+            if len(spec) > SPEC_MAX_CHARS:
+                self._json(
+                    400,
+                    {"error": f"spec 最多 {SPEC_MAX_CHARS} 字（当前 {len(spec)} 字）：这里只放一句话职责"},
+                )
                 return
             try:
                 expected = int(body.get("rev"))

@@ -310,6 +310,22 @@ def _shadow_git_exists() -> bool:
     return SHADOW_GIT_DIR.exists()
 
 
+#: `spec` 是看板右侧那句描述，只该是「一句话职责」。上限刻意收紧：agent 习惯
+#: 把整段设计与验收细节都塞进来，面板就不再是可读的架构图，而是文档。
+SPEC_MAX_CHARS = 80
+
+
+def check_spec(spec: str) -> str:
+    """校验 spec 长度并返回去空白后的文本。"""
+    text = (spec or "").strip()
+    if len(text) > SPEC_MAX_CHARS:
+        raise ArchEngineError(
+            f"spec 最多 {SPEC_MAX_CHARS} 字（当前 {len(text)} 字）。看板右侧只放一句话职责："
+            "实现细节写进代码与 --summary，验收标准写进 verify / ground，不要整段塞进 spec。"
+        )
+    return text
+
+
 def _shadow_enabled() -> bool:
     """Whether Shadow Git snapshots are written.
 
