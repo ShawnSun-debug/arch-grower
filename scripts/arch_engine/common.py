@@ -365,10 +365,10 @@ def _init_shadow_git() -> None:
     _ensure_shadow_gitignore()
     if not SHADOW_GIT_DIR.exists():
         SHADOW_GIT_DIR.mkdir(parents=True, exist_ok=True)
-        _run_shadow_git(["init"])
-        _run_shadow_git(["config", "core.bare", "false"])
-        _run_shadow_git(["config", "user.name", "arch-grower"])
-        _run_shadow_git(["config", "user.email", "arch@local"])
+        # 一次 git init 就够：GIT_WORK_TREE 已设，git 自己会写 core.bare=false；
+        # 提交身份改由 `-c` 逐次传入（见 _shadow_commit）。原先的 3 条
+        # `git config` 每次几十到上百毫秒，是 init 里影子部分的主要开销。
+        _run_shadow_git(["init", "--quiet"])
 
 
 def _shadow_state_targets() -> List[str]:
@@ -411,23 +411,37 @@ def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = Non
                 targets.extend(_shadow_state_targets())
             elif Path(p).exists():
                 targets.append(p)
-    for p in dict.fromkeys(targets):
-        if Path(p).exists():
-            add_res = _run_shadow_git(["add", "-f", "--", p], check=False)
-            if add_res.returncode != 0:
-                raise ArchEngineError(f"Shadow Git 暂存 '{p}' 失败：{add_res.stderr.strip() or add_res.stdout.strip()}")
-    res = _run_shadow_git(["diff", "--cached", "--quiet"], check=False)
-    if res.returncode != 0:
-        com_res = _run_shadow_git(["commit", "-m", message], check=False)
-        if com_res.returncode != 0:
-            raise ArchEngineError(f"Shadow Git 提交快照失败：{com_res.stderr.strip() or com_res.stdout.strip()}")
-    head_res = _run_shadow_git(["rev-parse", "--verify", "HEAD"], check=False)
-    if head_res.returncode == 0:
-        tag_res = _run_shadow_git(["tag", "-f", tag_name], check=False)
-        if tag_res.returncode != 0:
+    staged = [p for p in dict.fromkeys(targets) if Path(p).exists()]
+    if staged:
+        add_res = _run_shadow_git(["add", "-f", "--", *staged], check=False)
+        if add_res.returncode != 0:
+            raise ArchEngineError(
+                f"Shadow Git 暂存 {', '.join(staged)} 失败：{add_res.stderr.strip() or add_res.stdout.strip()}"
+            )
+    # 空提交由 commit 自己报（返回 1 + "nothing to commit"），省掉一次
+    # `diff --cached --quiet`；身份用 -c 传入，仓库里不必存 config。
+    com_res = _run_shadow_git(
+        ["-c", "user.name=arch-grower", "-c", "user.email=arch@local", "commit", "-m", message],
+        check=False,
+    )
+    committed = com_res.returncode == 0
+    if not committed:
+        detail = com_res.stderr.strip() or com_res.stdout.strip()
+        if "nothing to commit" not in detail and "nothing added to commit" not in detail:
+            raise ArchEngineError(f"Shadow Git 提交快照失败：{detail}")
+    # `tag -f <name>` 默认打在当前 HEAD 上，省掉一次 `rev-parse --verify HEAD`。
+    tag_res = _run_shadow_git(["tag", "-f", tag_name], check=False)
+    if tag_res.returncode != 0:
+        if committed:
             raise ArchEngineError(
                 f"Shadow Git 创建标签 '{tag_name}' 失败：{tag_res.stderr.strip() or tag_res.stdout.strip()}"
             )
+        head_res = _run_shadow_git(["rev-parse", "--verify", "HEAD"], check=False)
+        if head_res.returncode == 0:
+            raise ArchEngineError(
+                f"Shadow Git 创建标签 '{tag_name}' 失败：{tag_res.stderr.strip() or tag_res.stdout.strip()}"
+            )
+        # 仓库还没有任何提交：没东西可打标签，跳过（与旧行为一致）。
 
 
 def _load_graph() -> Dict[str, Any]:

@@ -1545,6 +1545,57 @@ class PresetAndBootstrapTest(EngineTestCase):
         out = arch_cli.op_add_node("extra", "第4节", "spec", status="solid", after_node="final_output")
         self.assertIn("[CHAIN_TOO_LONG]", out)
 
+    def test_shadow_spends_a_bounded_number_of_git_subprocesses(self) -> None:
+        """影子快照是每条命令的固定开销，必须守住 git 进程数。
+
+        建库曾用 git init + 3 条 git config，写入用 add(逐文件) + diff +
+        commit + rev-parse + tag；每次 git 调用在 Windows 上要 100ms 以上。
+        """
+        import arch_engine.common as common
+
+        calls = []
+        real_run = common._run_shadow_git
+
+        def spy(args, check=True):
+            calls.append(list(args))
+            return real_run(args, check=check)
+
+        fresh = Path(tempfile.mkdtemp(prefix="arch-shadow-init-"))
+        try:
+            with mock.patch.object(common, "_run_shadow_git", side_effect=spy), mock.patch.dict(
+                os.environ, {"ARCH_SHADOW": "on"}
+            ), mock.patch.object(common, "SHADOW_GIT_DIR", fresh / "shadow.git"):
+                common._init_shadow_git()
+            init_calls = list(calls)
+        finally:
+            shutil.rmtree(fresh, ignore_errors=True)
+
+        calls.clear()
+        with mock.patch.object(common, "_run_shadow_git", side_effect=spy), mock.patch.dict(
+            os.environ, {"ARCH_SHADOW": "on"}
+        ):
+            arch_cli.op_collapse("core_transform", label="算账", spec="按月出报表")
+
+        self.assertEqual(
+            [c for c in init_calls if c and c[0] == "init"], [["init", "--quiet"]],
+            f"建库应当只开一次 git init，实际：{init_calls}",
+        )
+        self.assertFalse(
+            [c for c in init_calls if "config" in c],
+            f"身份改由 -c 传入，不该再写 config：{init_calls}",
+        )
+        self.assertLessEqual(len(init_calls), 4, f"init 的 git 调用过多：{init_calls}")
+
+        self.assertEqual(
+            len([c for c in calls if c and c[0] == "add"]), 1,
+            f"暂存应当合并成一次 git add，实际：{calls}",
+        )
+        self.assertFalse(
+            [c for c in calls if c and c[0] == "diff"],
+            f"空提交交给 commit 自己判断，不该再跑 diff：{calls}",
+        )
+        self.assertLessEqual(len(calls), 4, f"一次写入的 git 调用过多：{calls}")
+
     def test_bootstrap_embeds_cli_and_shadow_git_excludes_scripts(self) -> None:
         out = arch_cli.op_bootstrap()
         self.assertIn(".arch/scripts", out)
