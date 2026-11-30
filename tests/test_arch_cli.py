@@ -168,6 +168,27 @@ class FoldTest(EngineTestCase):
     def graph(self):
         return arch_cli._load_graph()
 
+    def test_payload_exposes_subsystems_for_the_scope_selector(self) -> None:
+        """看板「视图」选择器靠 payload 的 subsystems + children 生成选项。
+
+        这两个字段任一丢了，下拉会静默变空——所以把它钉成数据形状契约。
+        """
+        from arch_engine.dashboard import build_payload
+
+        arch_cli.op_collapse("core_transform", label="解析", spec="解析输入")
+        arch_cli.op_collapse("final_output", label="渲染", spec="渲染结果")
+        arch_cli.op_fold(
+            ["core_transform", "final_output"], "sub_pipeline", "子系统", "一条子流水线"
+        )
+
+        payload = build_payload()
+
+        self.assertIn("sub_pipeline", payload["subsystems"])
+        super_node = next(
+            item for item in payload["graph"]["nodes"] if item["id"] == "sub_pipeline"
+        )
+        self.assertTrue(super_node.get("children"), "子系统必须带 children")
+
     def test_fold_replaces_members_and_keeps_skeleton(self) -> None:
         out = arch_cli.op_fold(["decoder", "core_transform"], "proc", "处理模块", "解码并翻译")
         g = self.graph()

@@ -399,6 +399,7 @@
 <header class="hud titlepill" id="titlepill"><span class="num" id="stepNum">00</span><span class="t" id="titleText">架构推演看板</span></header>
 <div class="hud badges" id="badges"></div>
 <div class="hud toolbar" id="toolbar">
+  <select class="sel" id="scopeSelect" title="切换视图：总图或某个子系统" aria-label="视图"></select>
   <label class="search" title="搜索节点名称、ID 或规范（快捷键 /）">
     <input id="search" type="search" placeholder="搜索节点" autocomplete="off" aria-label="搜索节点">
     <span class="count" id="searchCount"></span><kbd>/</kbd>
@@ -1201,6 +1202,41 @@ __ARCH_LIVE_INJECT__
   var badges = document.getElementById('badges');
   var panel = document.getElementById('panel');
 
+  function renderScopeSelect() {
+    var sel = document.getElementById('scopeSelect');
+    if (!sel) { return; }
+    var paths = scopePaths();
+    if (!paths.length) { sel.style.display = 'none'; return; }
+    sel.style.display = '';
+    var current = state.scopeStack.join('/') || 'global';
+    sel.textContent = '';
+    var root = document.createElement('option');
+    root.value = 'global';
+    root.textContent = '视图：总图';
+    sel.appendChild(root);
+    paths.forEach(function (item) {
+      var opt = document.createElement('option');
+      opt.value = item.path.join('/');
+      opt.textContent = (item.depth ? '　'.repeat(item.depth) : '') + (item.node.label || item.node.id);
+      sel.appendChild(opt);
+    });
+    sel.value = current;
+    if (!sel.value) { sel.value = 'global'; }
+  }
+
+  // 把图里的每个子系统（含嵌套）连成从根到它的路径，供选择器直接跳转。
+  function scopePaths() {
+    var out = [];
+    (function walk(list, prefix) {
+      (list || []).forEach(function (n) {
+        var path = prefix.concat([n.id]);
+        if (SUBSYSTEMS[n.id]) { out.push({ path: path, node: n, depth: prefix.length }); }
+        if (n.children && n.children.length) { walk(n.children, path); }
+      });
+    })(ROOT_GRAPH.nodes || [], []);
+    return out;
+  }
+
   function renderScope(keepSelection) {
     var scopeId = currentScopeId();
     curContainer = scopeId ? ALL_BY_ID.get(scopeId) : ROOT_GRAPH;
@@ -1616,6 +1652,7 @@ __ARCH_LIVE_INJECT__
     probe.remove();
 
     renderBadges();
+    renderScopeSelect();
     if (!keepSelection || !boxes.has(state.selected)) state.selected = null;
     matches = null;
     document.getElementById('search').value = '';
@@ -2264,6 +2301,14 @@ __ARCH_LIVE_INJECT__
   document.getElementById('layoutSelect').addEventListener('change', function (e) {
     state.layoutPref = e.target.value;
     renderScope(true);
+  });
+  // 视图选择器：直接跳到某个子系统内部图，不必先在总图里找到那个节点。
+  document.getElementById('scopeSelect').addEventListener('change', function (e) {
+    var value = e.target.value;
+    state.scopeStack = value && value !== 'global' ? value.split('/') : [];
+    state.selected = null;
+    renderScope(false);
+    fit();
   });
   document.getElementById('btnIn').addEventListener('click', function () { centerZoom(1.2); });
   document.getElementById('btnOut').addEventListener('click', function () { centerZoom(1 / 1.2); });

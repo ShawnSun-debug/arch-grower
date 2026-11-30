@@ -4,7 +4,7 @@ node top-down into an isolated sub-system with its own topology."""
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
-from .common import ArchEngineError
+from .common import ArchEngineError, check_spec
 from .graph import (
     SOLID_STATUSES,
     _container_topology,
@@ -137,6 +137,7 @@ def op_fold(
     ids = list(dict.fromkeys(i.strip() for i in node_ids if i and i.strip()))
     if len(ids) < 2:
         raise ArchEngineError("折叠至少需要 2 个节点。")
+    spec = check_spec(spec)
     if super_id in tx.all_ids():
         raise ArchEngineError(f"节点 '{super_id}' 已存在，请换一个超级节点 ID。")
 
