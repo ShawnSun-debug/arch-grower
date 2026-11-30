@@ -1,6 +1,6 @@
 {
   "name": "dsh-arch-grower",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "在 DeepSeek Harness 里驱动 arch-grower：注册 arch_* 工具，并在右侧栏展示架构图。",
   "type": "module",
   "main": "lib/index.js",
@@ -35,3 +35,4 @@
     "prepublishOnly": "tsc -p tsconfig.json"
   }
 }
+

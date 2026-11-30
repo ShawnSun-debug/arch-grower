@@ -30,8 +30,12 @@ npm install -g dsh-arch-grower
 | 工具 | 作用 | 写盘 |
 | :--- | :--- | :--- |
 | `arch_status` | 阶段、节点数、焦点、下一步建议 | 否 |
+| `arch_focus` | 当前推演焦点：该做什么、能做多少、为什么卡住；可聚焦到节点或子系统 | 否 |
+| `arch_facts` | 已核实的外部约束；可按节点过滤、含已取代的旧记录 | 否 |
 
-后续版本陆续加入 `arch_focus`、`arch_facts`、`arch_collapse`、`arch_add_node`，见仓库 `.scratch/dsh-plugin/issues/` 下的工单。
+`arch_focus` 接受 `node`（节点 id）与 `scope`（子系统超级节点 id）；`arch_facts` 接受 `node`、`all`、`withSuperseded`。
+
+写工具（`arch_collapse`、`arch_add_node`）见仓库 `.scratch/dsh-plugin/issues/` 下的工单。
 
 ## 配置示例
 

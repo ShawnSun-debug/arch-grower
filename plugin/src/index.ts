@@ -23,7 +23,7 @@ export interface RunResult {
 /** 唯一对外接缝：给定命令行参数，返回退出码与输出。测试用它注入假实现。 */
 export type Runner = (args: string[]) => Promise<RunResult>
 
-const output = {
+const textOutput = {
   schema: {
     type: 'object',
     additionalProperties: false,
@@ -86,13 +86,97 @@ export function makeRunner(projectDir: string, python: string): Runner {
   }
 }
 
-/** 只读：当前项目状态。 */
-export async function archStatus(run: Runner): Promise<{ content: string }> {
-  const result = await run(['status'])
+/** 跑一条 CLI 命令；失败时抛引擎原文。 */
+export async function runCli(run: Runner, args: string[]): Promise<{ content: string }> {
+  const result = await run(args)
   if (result.code !== 0) {
     throw new Error(toUserError(result))
   }
   return { content: result.stdout.trim() }
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export interface ToolSpec {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+  output: typeof textOutput
+  execute: (args: Record<string, unknown>) => Promise<{ content: string }>
+}
+
+/** 只读工具集合。新增工具只加数据，不重复样板。 */
+export function createReadTools(run: Runner): ToolSpec[] {
+  return [
+    {
+      name: 'arch_status',
+      description: '读取 arch-grower 项目的架构状态：阶段、节点数、当前焦点与下一步建议。只读。',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      output: textOutput,
+      execute: () => runCli(run, ['status']),
+    },
+    {
+      name: 'arch_focus',
+      description:
+        '取当前推演焦点：该做什么、能做多少、为什么被卡住。可聚焦到某个节点或某个子系统。只读。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          node: { type: 'string', description: '聚焦到某个节点 id，留空则用全局焦点' },
+          scope: { type: 'string', description: '子系统超级节点 id，留空表示顶层' },
+        },
+      },
+      output: textOutput,
+      execute: (args) => {
+        const argv = ['focus']
+        const node = str(args.node)
+        const scope = str(args.scope)
+        if (node) {
+          argv.push('--node', node)
+        }
+        if (scope) {
+          argv.push('--in', scope)
+        }
+        return runCli(run, argv)
+      },
+    },
+    {
+      name: 'arch_facts',
+      description: '读取已核实的 constrains/facts 记录，用来确认实现时不能违反的外部约束。只读。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          node: { type: 'string', description: '只看某个节点的记录' },
+          all: { type: 'boolean', description: '包含全部节点，而不只是当前焦点' },
+          withSuperseded: { type: 'boolean', description: '同时列出已被取代的旧记录' },
+        },
+      },
+      output: textOutput,
+      execute: (args) => {
+        const argv = ['facts']
+        const node = str(args.node)
+        if (node) {
+          argv.push('--node', node)
+        }
+        if (args.all === true) {
+          argv.push('--all')
+        }
+        if (args.withSuperseded === true) {
+          argv.push('--with-superseded')
+        }
+        return runCli(run, argv)
+      },
+    },
+  ]
+}
+
+/** 为兼容既有调用保留：只跑 status。 */
+export async function archStatus(run: Runner): Promise<{ content: string }> {
+  return runCli(run, ['status'])
 }
 
 export function apply(ctx: Context, config: Config = {}): void {
@@ -100,18 +184,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   const python = config.python?.trim() || 'python'
   const run = makeRunner(projectDir, python)
 
-  ctx.effect(() =>
-    ctx.tools.register(
-      defineTool({
-        name: 'arch_status',
-        description:
-          '读取 arch-grower 项目的架构状态：阶段、节点数、当前焦点与下一步建议。只读。',
-        parameters: {},
-        output,
-        async execute() {
-          return archStatus(run)
-        },
-      }),
-    ),
-  )
+  for (const tool of createReadTools(run)) {
+    ctx.effect(() => ctx.tools.register(defineTool(tool as never)))
+  }
 }
