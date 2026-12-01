@@ -89,12 +89,40 @@ test('缺 arch_mcp.py 的老项目自动回退 CLI', async () => {
   }
 })
 
+test('外部状态目录：按全局索引找到服务端并可用', async () => {
+  const workspace = mkdtempSync(join(tmpdir(), 'archws-'))
+  const storeHome = mkdtempSync(join(tmpdir(), 'archstore-'))
+  const stateDir = join(storeHome, 'proj')
+  execFileSync(python, [cliPath, '--state-dir', stateDir, 'init', '--seed', '外部存储', '--embed'], {
+    cwd: workspace,
+    env: { ...process.env, ARCH_SHADOW: 'off', ARCH_STORE_HOME: storeHome },
+    stdio: 'ignore',
+  })
+  const previous = process.env.ARCH_STORE_HOME
+  process.env.ARCH_STORE_HOME = storeHome
+  try {
+    assert.equal(existsSync(join(workspace, '.arch')), false, '外部模式不该在工作区留下 .arch')
+    const caller = createCaller(workspace, python)
+    const result = await caller.call('arch_status', {})
+    assert.match(result.content, /项目状态|stage|节点/)
+    caller.close()
+  } finally {
+    if (previous === undefined) {
+      delete process.env.ARCH_STORE_HOME
+    } else {
+      process.env.ARCH_STORE_HOME = previous
+    }
+    cleanup(workspace)
+    cleanup(storeHome)
+  }
+})
+
 test('没初始化 .arch 的项目给出可操作的报错', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'archmcp-'))
   try {
     assert.equal(existsSync(join(dir, '.arch')), false)
     const caller = createCaller(dir, python)
-    await assert.rejects(() => caller.call('arch_status', {}), /没有 \.arch\/scripts\/arch_cli\.py/)
+    await assert.rejects(() => caller.call('arch_status', {}), /没有可用的 arch-grower 状态目录/)
   } finally {
     cleanup(dir)
   }

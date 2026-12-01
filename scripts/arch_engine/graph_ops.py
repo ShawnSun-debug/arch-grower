@@ -22,6 +22,7 @@ from .common import (
     RECORDS_FILE,
     SEED_FILE,
     ArchEngineError,
+    _arch_dir_is_external,
     _default_config,
     _init_shadow_git,
     _load_graph,
@@ -33,6 +34,7 @@ from .common import (
     _today,
     _tracked_arch_extras,
     check_spec,
+    register_state_dir,
 )
 from .graph import (
     IMPL_LEVELS,
@@ -252,6 +254,13 @@ def op_init(
         mode_note = f"[MODE] topology={topo} / preset={preset} 需要 advanced 模式，项目已按 advanced 初始化。\n\n"
 
     ARCH_DIR.mkdir(parents=True, exist_ok=True)
+    if _arch_dir_is_external():
+        # 状态放在工作区之外：写全局索引，项目目录保持干净、不留指针文件。
+        register_state_dir(ARCH_DIR)
+        (ARCH_DIR / "state.json").write_text(
+            json.dumps({"project_root": str(Path.cwd().resolve())}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
     _init_shadow_git()
 
     SEED_FILE.write_text(f"# 项目初始意图 (SEED)\n\n{seed.strip()}\n", encoding="utf-8")

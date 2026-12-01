@@ -12,7 +12,69 @@ if TYPE_CHECKING:  # 仅为类型注解：运行时不导入，省掉读命令�
 
 ENGINE_VERSION = "0.2.0"
 
-ARCH_DIR = Path(".arch")
+def _store_home() -> Path:
+    """外部状态仓库的根：默认 D:\\arch-grower，没有 D 盘时退到用户目录。"""
+    explicit = os.environ.get("ARCH_STORE_HOME", "").strip()
+    if explicit:
+        return Path(explicit).expanduser()
+    drive_d = Path("D:/")
+    return (drive_d / "arch-grower") if drive_d.exists() else Path.home() / ".arch-grower"
+
+
+def _state_index_file() -> Path:
+    return _store_home() / "index.json"
+
+
+def _index_key(project_root: Optional[Path] = None) -> str:
+    root = (project_root or Path.cwd()).resolve()
+    return str(root).replace("\\", "/").lower()
+
+
+def _lookup_state_dir(project_root: Optional[Path] = None) -> Optional[Path]:
+    """从全局索引里找这个工作区记录的外部状态目录。"""
+    index_file = _state_index_file()
+    if not index_file.exists():
+        return None
+    try:
+        data = json.loads(index_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    entry = (data.get("projects") or {}).get(_index_key(project_root))
+    if not entry:
+        return None
+    candidate = Path(entry)
+    return candidate if candidate.exists() else None
+
+
+def register_state_dir(state_dir: Path, project_root: Optional[Path] = None) -> Path:
+    """把「工作区 → 状态目录」写进全局索引；项目目录里不留任何文件。"""
+    index_file = _state_index_file()
+    index_file.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        data = json.loads(index_file.read_text(encoding="utf-8")) if index_file.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    projects = data.setdefault("projects", {})
+    projects[_index_key(project_root)] = str(Path(state_dir).resolve())
+    index_file.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return index_file
+
+
+def _resolve_arch_dir() -> Path:
+    """状态目录：显式环境变量 → 工作区 .arch → 全局索引 → 默认工作区 .arch。"""
+    explicit = os.environ.get("ARCH_STATE_DIR", "").strip()
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    local = Path(".arch")
+    if local.exists():
+        return local
+    external = _lookup_state_dir()
+    if external is not None:
+        return external
+    return local
+
+
+ARCH_DIR = _resolve_arch_dir()
 GRAPH_FILE = ARCH_DIR / "graph.json"
 CONFIG_FILE = ARCH_DIR / "config.json"
 SEED_FILE = ARCH_DIR / "SEED.md"
@@ -344,6 +406,35 @@ def _shadow_enabled() -> bool:
     )
 
 
+def _arch_dir_is_external() -> bool:
+    """状态目录在工作区之外时为真（外部存储模式）。"""
+    return ARCH_DIR.is_absolute()
+
+
+def _shadow_work_tree() -> Path:
+    """Shadow Git 的工作树：外部存储时就是状态目录本身。"""
+    return ARCH_DIR.resolve() if _arch_dir_is_external() else Path(".").resolve()
+
+
+def _shadow_rel(path: str) -> str:
+    """把路径换成相对工作树的形式，git 才能识别。"""
+    candidate = Path(path)
+    if not candidate.is_absolute():
+        return candidate.as_posix()
+    try:
+        return candidate.resolve().relative_to(_shadow_work_tree()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _shadow_exists(path: str) -> bool:
+    """按工作树解析存在性：外部存储时状态文件不在 cwd 里。"""
+    candidate = Path(path)
+    if candidate.is_absolute():
+        return candidate.exists()
+    return (_shadow_work_tree() / candidate).exists()
+
+
 def _run_shadow_git(args: List[str], check: bool = True) -> "subprocess.CompletedProcess":
     import subprocess
 
@@ -353,7 +444,7 @@ def _run_shadow_git(args: List[str], check: bool = True) -> "subprocess.Complete
     # repository at the host repository's index and corrupt both.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["GIT_DIR"] = str(SHADOW_GIT_DIR.resolve())
-    env["GIT_WORK_TREE"] = str(Path(".").resolve())
+    env["GIT_WORK_TREE"] = str(_shadow_work_tree())
     return subprocess.run(
         ["git"] + args,
         env=env,
@@ -391,7 +482,7 @@ def _init_shadow_git() -> None:
 
 
 def _shadow_state_targets() -> List[str]:
-    return [str(p) for p in SHADOW_STATE_FILES if p.exists()]
+    return [_shadow_rel(str(p)) for p in SHADOW_STATE_FILES if p.exists()]
 
 
 def _tracked_arch_extras(rev: str = "") -> List[str]:
@@ -498,9 +589,9 @@ def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = Non
         for p in paths:
             if Path(p) == ARCH_DIR:
                 targets.extend(_shadow_state_targets())
-            elif Path(p).exists():
-                targets.append(p)
-    staged = [p for p in dict.fromkeys(targets) if Path(p).exists()]
+            elif _shadow_exists(p):
+                targets.append(_shadow_rel(str(p)))
+    staged = [p for p in dict.fromkeys(targets) if _shadow_exists(p)]
     tracked = _index_tracks(index, staged)
     if staged and not tracked:
         add_res = _run_shadow_git(["add", "-f", "--", *staged], check=False)

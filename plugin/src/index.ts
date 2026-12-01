@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -63,13 +64,13 @@ export function resolveProjectDir(explicit?: string, env: string | undefined = p
 }
 
 /** CLI 回退执行器：老项目没有 arch_mcp.py 时仍然可用。 */
-export function makeRunner(projectDir: string, python: string): Runner {
-  const script = join(projectDir, '.arch', 'scripts', 'arch_cli.py')
+export function makeRunner(projectDir: string, python: string, stateDir: string = join(projectDir, '.arch')): Runner {
+  const script = join(stateDir, 'scripts', 'arch_cli.py')
   return async (args: string[]) => {
     if (!existsSync(script)) {
       throw new Error(
-        `${projectDir} 里没有 .arch/scripts/arch_cli.py，这个项目还没有初始化 arch-grower。` +
-          '先在项目根目录跑 `python -m arch_grower init --seed "..." --embed`，或把插件配置的 projectDir 指到已有 .arch 的项目。',
+        `${projectDir} 里没有可用的 arch-grower 状态目录（找过 ${stateDir}）。` +
+          '先跑 /setup-arch-grower 初始化，或把插件配置的 projectDir 指到已配置的项目。',
       )
     }
     const { spawn } = await import('node:child_process')
@@ -199,20 +200,56 @@ export function createCliCaller(run: Runner): ArchCaller {
 }
 
 /** 常驻 MCP 调用器：进程复用，单次调用约 1–2ms。 */
-export function createMcpCaller(projectDir: string, python: string): ArchCaller {
-  const session = new McpSession(projectDir, python, join(projectDir, '.arch', 'scripts', 'arch_mcp.py'))
+export function createMcpCaller(projectDir: string, python: string, stateDir: string = join(projectDir, '.arch')): ArchCaller {
+  const session = new McpSession(projectDir, python, join(stateDir, 'scripts', 'arch_mcp.py'))
   return {
     call: (tool, args) => session.call(tool, args),
     close: () => session.close(),
   }
 }
 
+/** 外部状态仓库根：与服务端同款规则（ARCH_STORE_HOME → D:\arch-grower → 用户目录）。 */
+function storeHome(): string {
+  const explicit = process.env.ARCH_STORE_HOME?.trim()
+  if (explicit) {
+    return explicit
+  }
+  return existsSync('D:/') ? 'D:/arch-grower' : join(homedir(), '.arch-grower')
+}
+
+/** 状态目录可能在工作区之外：环境变量 → 工作区 .arch → 全局索引 → 工作区 .arch。 */
+export function resolveStateDir(projectDir: string): string {
+  const explicit = process.env.ARCH_STATE_DIR?.trim()
+  if (explicit) {
+    return explicit
+  }
+  const local = join(projectDir, '.arch')
+  if (existsSync(local)) {
+    return local
+  }
+  const indexFile = join(storeHome(), 'index.json')
+  try {
+    if (existsSync(indexFile)) {
+      const data = JSON.parse(readFileSync(indexFile, 'utf8')) as { projects?: Record<string, string> }
+      const key = projectDir.replace(/\\/g, '/').toLowerCase()
+      const hit = data.projects?.[key]
+      if (hit && existsSync(hit)) {
+        return hit
+      }
+    }
+  } catch {
+    // 索引损坏时当作没有，退回工作区路径，让下面的报错提示初始化。
+  }
+  return local
+}
+
 /** 优先常驻 MCP；缺服务端脚本时回退到 CLI，保证老项目可用。 */
 export function createCaller(projectDir: string, python: string): ArchCaller {
-  if (existsSync(join(projectDir, '.arch', 'scripts', 'arch_mcp.py'))) {
-    return createMcpCaller(projectDir, python)
+  const stateDir = resolveStateDir(projectDir)
+  if (existsSync(join(stateDir, 'scripts', 'arch_mcp.py'))) {
+    return createMcpCaller(projectDir, python, stateDir)
   }
-  return createCliCaller(makeRunner(projectDir, python))
+  return createCliCaller(makeRunner(projectDir, python, stateDir))
 }
 
 /** 为兼容既有调用保留：只跑 status。 */

@@ -1,0 +1,47 @@
+{
+  "step": 2,
+  "topology": "pipeline",
+  "nodes": [
+    {
+      "id": "entry_input",
+      "label": "? 触发与输入边界",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义系统如何接收初始触发或输入数据",
+      "file_path": "",
+      "last_tag": ""
+    },
+    {
+      "id": "core_transform",
+      "label": "算账",
+      "status": "solid",
+      "type": "port",
+      "spec": "按月出报表",
+      "file_path": "",
+      "last_tag": ""
+    },
+    {
+      "id": "final_output",
+      "label": "? 最终输出与动作",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义系统的最终交付形态或副作用",
+      "file_path": "",
+      "last_tag": ""
+    }
+  ],
+  "edges": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "TBD"
+    },
+    {
+      "from": "core_transform",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ],
+  "version": 1,
+  "rev": 2
+}

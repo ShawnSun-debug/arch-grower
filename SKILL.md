@@ -29,16 +29,16 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 
 ## 入口
 
-引擎零依赖，内嵌进目标项目运行：
+**首次在某个项目使用，先走 `/setup-arch-grower`**：它负责选状态存放位置（工作区 `.arch` / 全局仓库 / 自定义路径）、初始化、内嵌引擎，并在仓库有 `.git` 时按你的选择写 `.gitignore`。它跑完，本技能即可直接用：
 
 ```bash
-python "<SKILL_DIR>/scripts/arch_cli.py" init --seed "一句话意图" --embed   # 首次：初始化并内嵌引擎
-python .arch/scripts/arch_cli.py <命令>                                     # 之后：从项目根目录运行
+python .arch/scripts/arch_cli.py <命令>          # 状态在工作区（默认）
+python <状态目录>/scripts/arch_cli.py <命令>     # 状态在工作区之外：从工作区根目录运行同一条命令
 ```
 
-已有 `.arch/` 但未内嵌的老项目，先跑一次 `bootstrap`。`arch` 简写的含义见开头「命令写法」；参数用 `<命令> --help` 查，不要凭记忆写。
+状态放在工作区之外时，引擎按全局索引（`D:\arch-grower\index.json`）从工作区找到它，项目目录里不留任何文件。`arch` 简写的含义见开头「命令写法」；参数用 `<命令> --help` 查，不要凭记忆写。
 
-**内嵌副本不会自动跟着引擎更新**：`.arch/scripts/` 是复制进去的一份，升级 arch-grower 自身后，目标项目要重跑一次 `bootstrap` 才会用上新模板与新命令。症状是「代码明明改了，`serve` 的看板还是老画风」或「新命令报未识别」——先查 `.arch/scripts/arch_engine/` 与仓库同名文件的体积/时间，别去怀疑浏览器缓存。
+**内嵌副本不会自动跟着引擎更新**：`scripts/` 是复制进状态目录的一份，升级 arch-grower 自身后要重跑一次 `bootstrap` 才会用上新模板与新命令。症状是「代码明明改了，`serve` 的看板还是老画风」或「新命令报未识别」——先查状态目录里的 `scripts/arch_engine/` 与仓库同名文件的体积/时间，别去怀疑浏览器缓存。
 
 行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议，并核对**实现证据**（节点标 `built` 但绑定的 `--file-path` 文件或 `--add-ref` 文档锚点不存在时报 D2/D3 漂移）；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘，不碰实现证据——文件没了要先判断是搬走还是废弃）。
 

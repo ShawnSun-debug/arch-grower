@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# ruff: noqa: E402  —— 以下导入必须发生在 --state-dir 预扫描之后，否则状态目录定不下来
 """
 arch_cli.py - Zero-dependency State Machine, 1-Hop Slicer & Shadow Git Guardrail
 for Autoregressive Architecture Co-Creation.
@@ -13,7 +14,30 @@ import json
 import os
 import sys
 
+
+def _prescan_state_dir(argv):
+    """定下状态目录：`--state-dir X` 等价于 ARCH_STATE_DIR=X，须在导入引擎前生效。"""
+    rest = []
+    index = 0
+    while index < len(argv):
+        item = argv[index]
+        if item == "--state-dir" and index + 1 < len(argv):
+            os.environ["ARCH_STATE_DIR"] = argv[index + 1]
+            index += 2
+            continue
+        if item.startswith("--state-dir="):
+            os.environ["ARCH_STATE_DIR"] = item.split("=", 1)[1]
+            index += 1
+            continue
+        rest.append(item)
+        index += 1
+    return rest
+
+
+sys.argv = [sys.argv[0], *_prescan_state_dir(sys.argv[1:])]
+
 from arch_engine import (
+    # 导入前必须先完成 --state-dir 预扫描（见上方 _prescan_state_dir）。
     EDGE_KINDS,
     ENGINE_VERSION,
     NODE_ROLES,
