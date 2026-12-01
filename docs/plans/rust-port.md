@@ -24,6 +24,16 @@
 
 **放弃判定**：若 P1 的结构相等率 < 95% 且 2 周内无法收敛，回退到「PyInstaller 打包」方案（用户仍不见 Python，但保留 Python 语义）。
 
+## 进度
+
+- **P0（完成）**：`state` 保序 JSON、原子写、状态目录解析；真实状态文件读写逐字节一致；`roundtrip` 自检。
+- **P1（进行中）**：
+  - 完成 `status`：4 份 fixture（流水线/富状态/环形/星形）与 Python 输出 0 差异。
+  - 完成 `export-ui`：4 份 fixture 的 payload 与整页 HTML 逐字节一致（时间戳归一化）；`<script id="arch-data">` 的 Python 兼容序列化已复刻。
+  - 完成 `serve` 只读路由：`GET /`、`/api/data`、`/api/rev`；POST 返回 501 并说明写接口待 P2。
+  - 待办：`focus`；超级节点的骨架/子系统 payload；`generated_at` 目前用 UTC（Python 用本地时间），对拍时归一化，进 P2 前改成真实本地时间。
+- **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
+
 ## 非目标
 
 - 不改数据格式、不引入 Rust 独有字段；老项目必须原样可读。

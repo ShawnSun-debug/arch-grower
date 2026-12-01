@@ -79,7 +79,7 @@ pub fn status(project: &Project) -> String {
         .collect();
     out.push(format!("验证程度：{}", verify_line.join(" · ")));
 
-    out.extend(container_warnings(project));
+    out.extend(warnings(project));
     out.push("--- 节点明细 ---".to_string());
     for n in &nodes {
         out.push(describe(n, 0));
@@ -207,7 +207,7 @@ fn subtree_depth(project: &Project) -> i64 {
     }
 }
 
-fn is_global(record: &Value) -> bool {
+pub fn is_global(record: &Value) -> bool {
     match record.get("scope").and_then(Value::as_array) {
         Some(scopes) => scopes.iter().any(|s| s.as_str() == Some("global")),
         None => true,
@@ -221,42 +221,90 @@ fn global_budget(project: &Project) -> (usize, i64) {
         .records_array("facts")
         .iter()
         .filter(|f| is_global(f))
-        .map(|f| fact_chars(f))
+        .map(|f| fact_line(f, false).chars().count())
         .sum();
     (used, limit)
 }
 
-fn fact_chars(fact: &Value) -> usize {
+fn scope_text(scopes: Option<&Value>) -> String {
+    match scopes.and_then(Value::as_array) {
+        Some(a) => {
+            let joined = a
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            if joined.is_empty() {
+                "global".to_string()
+            } else {
+                joined
+            }
+        }
+        None => "global".to_string(),
+    }
+}
+
+fn indent(text: &str, pad: &str) -> String {
+    text.split('\n')
+        .map(|l| format!("{pad}{l}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 对齐 `_fact_line`：`- [GT-x] 文本 -> 架构约束：xxx（作用域 …；来源 …；取代 …）`
+pub fn fact_line(fact: &Value, show_scope: bool) -> String {
     let id = fact.get("id").and_then(Value::as_str).unwrap_or("");
     let text = fact.get("text").and_then(Value::as_str).unwrap_or("");
-    let constraint = fact.get("constraint").and_then(Value::as_str).unwrap_or("");
-    let detail = fact.get("detail").and_then(Value::as_str).unwrap_or("");
-    let source = fact.get("source").and_then(Value::as_str).unwrap_or("");
-    let mut line = format!("[{id}] {text}");
-    if !constraint.is_empty() {
-        line.push_str(&format!("（约束：{constraint}）"));
+    let mut line = format!("- [{id}] {text}");
+    if let Some(constraint) = fact.get("constraint").and_then(Value::as_str) {
+        if !constraint.is_empty() {
+            line.push_str(&format!(" -> 架构约束：{constraint}"));
+        }
     }
-    if !detail.is_empty() {
-        line.push_str(&format!(" —— {detail}"));
+    let mut meta: Vec<String> = Vec::new();
+    if show_scope && !is_global(fact) {
+        meta.push(format!("作用域 {}", scope_text(fact.get("scope"))));
     }
-    if !source.is_empty() {
-        line.push_str(&format!(" · 来源 {source}"));
+    if let Some(source) = fact.get("source").and_then(Value::as_str) {
+        if !source.is_empty() {
+            meta.push(format!("来源 {source}"));
+        }
     }
-    line.chars().count()
+    if let Some(items) = fact.get("supersedes").and_then(Value::as_array) {
+        let ids: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+        if !ids.is_empty() {
+            meta.push(format!("取代 {}", ids.join(", ")));
+        }
+    }
+    if !meta.is_empty() {
+        line.push_str(&format!("（{}）", meta.join("；")));
+    }
+    if let Some(detail) = fact.get("detail").and_then(Value::as_str) {
+        if !detail.is_empty() {
+            line.push('\n');
+            line.push_str(&indent(detail, "  "));
+        }
+    }
+    line
+}
+
+/// 对齐 `_grave_line`。
+pub fn grave_line(g: &Value) -> String {
+    let node = g.get("node").and_then(Value::as_str).unwrap_or("");
+    let scheme = g.get("scheme").and_then(Value::as_str).unwrap_or("");
+    let reason = g.get("reason").and_then(Value::as_str).unwrap_or("");
+    let mut line = format!("- ❌ [节点 {node} / {scheme}] 废弃原因：{reason}");
+    if let Some(detail) = g.get("detail").and_then(Value::as_str) {
+        if !detail.is_empty() {
+            line.push('\n');
+            line.push_str(&indent(detail, "  "));
+        }
+    }
+    line
 }
 
 fn open_line(o: &Value) -> String {
-    let scope = o
-        .get("scope")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "global".to_string());
+    let scope = scope_text(o.get("scope"));
     let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
     let owner = o.get("owner").and_then(Value::as_str).unwrap_or("");
     let mut meta = vec![scope, model::kind_text(kind).to_string(), model::owner_text(owner).to_string()];
@@ -324,7 +372,7 @@ fn orphan_scopes(project: &Project) -> Option<String> {
 }
 
 /// 护栏告警。P1 只覆盖不依赖超级节点内部图的几类。
-fn container_warnings(project: &Project) -> Vec<String> {
+pub fn warnings(project: &Project) -> Vec<String> {
     let nodes = project.nodes();
     let mut warnings: Vec<String> = Vec::new();
     let holes = nodes

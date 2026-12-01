@@ -1,20 +1,20 @@
-//! 二进制入口。P1 阶段只有只读命令，写命令在 P2 接入。
+//! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{model::Project, state, views};
+use arch_grower::{dashboard, model::Project, state, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-/// 支持的全局选项：`--state-dir DIR`（必须在子命令之后，与 Python 的预扫描语义
-/// 不同——Rust 版统一允许放在任意位置）。
-fn take_state_dir(args: &mut Vec<String>) -> Option<PathBuf> {
+/// 解析 `--key value` / `--key=value` 形式的选项。
+fn take_option(args: &mut Vec<String>, name: &str) -> Option<String> {
     let mut found = None;
     let mut kept = Vec::with_capacity(args.len());
     let mut it = std::mem::take(args).into_iter();
+    let prefix = format!("{name}=");
     while let Some(arg) = it.next() {
-        if arg == "--state-dir" {
-            found = it.next().map(PathBuf::from);
-        } else if let Some(rest) = arg.strip_prefix("--state-dir=") {
-            found = Some(PathBuf::from(rest));
+        if arg == name {
+            found = it.next();
+        } else if let Some(rest) = arg.strip_prefix(&prefix) {
+            found = Some(rest.to_string());
         } else {
             kept.push(arg);
         }
@@ -23,9 +23,11 @@ fn take_state_dir(args: &mut Vec<String>) -> Option<PathBuf> {
     found
 }
 
-fn open_project(state_dir: Option<PathBuf>) -> Result<Project, ExitCode> {
+fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let dir = state_dir.unwrap_or_else(|| state::resolve_state_dir(&cwd));
+    let dir = state_dir
+        .map(PathBuf::from)
+        .unwrap_or_else(|| state::resolve_state_dir(&cwd));
     match Project::load(&dir) {
         Ok(p) => Ok(p),
         Err(msg) => {
@@ -37,7 +39,7 @@ fn open_project(state_dir: Option<PathBuf>) -> Result<Project, ExitCode> {
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let state_dir = take_state_dir(&mut args);
+    let state_dir = take_option(&mut args, "--state-dir");
 
     match args.first().map(String::as_str) {
         Some("version") | Some("--version") => {
@@ -46,7 +48,9 @@ fn main() -> ExitCode {
         }
         Some("roundtrip") => {
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            let dir = state_dir.unwrap_or_else(|| state::resolve_state_dir(&cwd));
+            let dir = state_dir
+                .map(PathBuf::from)
+                .unwrap_or_else(|| state::resolve_state_dir(&cwd));
             roundtrip(&dir)
         }
         Some("status") => match open_project(state_dir) {
@@ -56,8 +60,50 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("export-ui") => {
+            let out = take_option(&mut args, "--out");
+            let Some(out) = out else {
+                eprintln!("用法：arch-grower export-ui --out <文件路径>");
+                return ExitCode::from(2);
+            };
+            match open_project(state_dir) {
+                Ok(project) => match dashboard::export(&project, &PathBuf::from(&out)) {
+                    Ok(()) => {
+                        println!("已导出交互式架构看板：{out}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("{msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(code) => code,
+            }
+        }
+        Some("serve") => {
+            let port = take_option(&mut args, "--port")
+                .and_then(|p| p.parse::<u16>().ok())
+                .unwrap_or(8765);
+            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+            let dir = state_dir
+                .map(PathBuf::from)
+                .unwrap_or_else(|| state::resolve_state_dir(&cwd));
+            if !dir.is_dir() {
+                eprintln!("状态目录不存在：{}", dir.display());
+                return ExitCode::FAILURE;
+            }
+            match arch_grower::serve::run(dir, port) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(msg) => {
+                    eprintln!("{msg}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         _ => {
-            eprintln!("用法：arch-grower <version|roundtrip|status> [--state-dir DIR]");
+            eprintln!(
+                "用法：arch-grower <version|roundtrip|status|export-ui|serve> [--state-dir DIR]"
+            );
             ExitCode::from(2)
         }
     }
