@@ -1,0 +1,2 @@
+# 状态 fixture 按字节对拍，禁止 git 做行尾转换
+rust/tests/fixtures/** -text
