@@ -426,6 +426,10 @@
 
   #world { transition: opacity var(--dur-2) var(--ease-out); }
   #world.switching { opacity: .32; }
+  /* 缩放按钮/快捷键走一段短缓动；一拖动或滚轮就撤掉，避免拖拽迟滞。 */
+  #world.zooming {
+    transition: transform 180ms var(--ease-out), opacity var(--dur-2) var(--ease-out);
+  }
 
   @keyframes panel-in { from { opacity: 0; transform: translateX(14px); } }
   #panel:not(.hidden) { animation: panel-in var(--dur-3) var(--ease-drawer) both; }
@@ -2339,7 +2343,23 @@ try { if (window.sessionStorage.getItem('arch-entered')) firstPaint = false; } c
     var i = peers.indexOf(id);
     if (peers.length > 1 && i >= 0) select(peers[(i + dir + peers.length) % peers.length], { center: true });
   }
-  function centerZoom(f) { var r = usableRect(); zoomAt(f, r.x + r.w / 2, r.y + r.h / 2); }
+  var zoomGlideTimer = 0;
+  function centerZoom(f) {
+    var r = usableRect();
+    var w = document.getElementById('world');
+    if (w && !reduceMotion.matches) {
+      w.classList.add('zooming');
+      window.clearTimeout(zoomGlideTimer);
+      zoomGlideTimer = window.setTimeout(function () { w.classList.remove('zooming'); }, 200);
+    }
+    zoomAt(f, r.x + r.w / 2, r.y + r.h / 2);
+  }
+  // 用户一自己拖动或滚轮，缩放缓动立刻让位。
+  ['pointerdown', 'wheel'].forEach(function (ev) {
+    document.getElementById('world').addEventListener(ev, function () {
+      document.getElementById('world').classList.remove('zooming');
+    }, { passive: true });
+  });
 
   document.addEventListener('keydown', function (e) {
     var tag = e.target && e.target.tagName;
