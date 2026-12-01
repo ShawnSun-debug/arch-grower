@@ -132,9 +132,10 @@
     position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
     background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 9px;
     font-size: 13px; font-weight: 600; z-index: 999; opacity: 0; pointer-events: none;
-    transition: opacity .2s ease;
+    transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+    transform: translate(-50%, 8px);
   }
-  .toast.show { opacity: 1; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .node .dot {
     flex: none; width: 11px; height: 11px; border-radius: 50%;
     border: 1.5px solid var(--line); background: var(--c);
@@ -395,6 +396,49 @@
   }
   input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   h1, h2, h3, .p-title, .brand, .p-kicker { font-family: var(--display); letter-spacing: -.01em; }
+
+  /* ---------- 动效层 ----------
+     每个动效都要能用一句话说清它沟通了什么；说不出的不加。
+     只动 transform / opacity 与颜色，且全部受 prefers-reduced-motion 约束。 */
+  :root {
+    --ease-out: cubic-bezier(.23, 1, .32, 1);
+    --ease-drawer: cubic-bezier(.32, .72, 0, 1);
+    --dur-1: 140ms; --dur-2: 200ms; --dur-3: 280ms;
+  }
+  .node, .btn, .sel, .st-btn, .chip, .badge, .crow {
+    transition: box-shadow var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
+      background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out),
+      transform var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .node:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 10px rgba(20, 20, 19, .08), 0 16px 34px rgba(20, 20, 19, .10);
+    }
+    .btn:hover, .sel:hover { transform: translateY(-1px); }
+  }
+  .node.selected:hover { transform: translateY(-1px); }
+  .btn:active, .sel:active, .st-btn:active { transform: scale(.97); }
+  .node:active { transform: translateY(0) scale(.995); }
+
+  @keyframes node-in { from { opacity: 0; transform: translateY(8px) scale(.995); } }
+  body.entering .node { animation: node-in 320ms var(--ease-out) both; animation-delay: var(--enter-delay, 0ms); }
+
+  #world { transition: opacity var(--dur-2) var(--ease-out); }
+  #world.switching { opacity: .32; }
+
+  @keyframes panel-in { from { opacity: 0; transform: translateX(14px); } }
+  #panel:not(.hidden) { animation: panel-in var(--dur-3) var(--ease-drawer) both; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+      transition-duration: 1ms !important;
+    }
+    .node:hover, .btn:hover, .sel:hover { transform: none; }
+    #world.switching { opacity: 1; }
+  }
 </style>
 </head>
 <body>
@@ -1201,6 +1245,11 @@ __ARCH_LIVE_INJECT__
   var world = document.getElementById('world');
   var svg = document.getElementById('edges');
   var nodesLayer = document.getElementById('nodes');
+var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+// 整页轮询会 location.reload()，入场动画只在每个标签页第一次真正看到图时播，
+// 否则每次数据变化都闪一遍。
+var firstPaint = true;
+try { if (window.sessionStorage.getItem('arch-entered')) firstPaint = false; } catch (err) { /* 隐私模式忽略 */ }
   var groupsLayer = document.getElementById('groups');
   var chipsLayer = document.getElementById('chips');
   var badges = document.getElementById('badges');
@@ -1664,6 +1713,18 @@ __ARCH_LIVE_INJECT__
     applyView();
     renderPanel();
     fit();
+    if (firstPaint) {
+      firstPaint = false;
+      try { window.sessionStorage.setItem('arch-entered', '1'); } catch (err) { /* 隐私模式忽略 */ }
+      if (!reduceMotion.matches) {
+        var enterNodes = nodesLayer.querySelectorAll('.node');
+        for (var ei = 0; ei < enterNodes.length; ei++) {
+          enterNodes[ei].style.setProperty('--enter-delay', Math.min(ei * 35, 280) + 'ms');
+        }
+        document.body.classList.add('entering');
+        window.setTimeout(function () { document.body.classList.remove('entering'); }, 900);
+      }
+    }
   }
 
   function enterScope(superId) {
@@ -1675,12 +1736,12 @@ __ARCH_LIVE_INJECT__
     while (cur) { stack.unshift(cur); cur = PARENT_OF.get(cur); }
     state.scopeStack = stack;
     state.selected = null;
-    renderScope(false);
+    switchView(function () { renderScope(false); fit(); });
   }
   function jumpStack(depth) {
     state.scopeStack = state.scopeStack.slice(0, depth);
     state.selected = null;
-    renderScope(false);
+    switchView(function () { renderScope(false); fit(); });
   }
 
   function renderBadges() {
@@ -2306,13 +2367,26 @@ __ARCH_LIVE_INJECT__
     state.layoutPref = e.target.value;
     renderScope(true);
   });
+  // 视图切换是「同一张图的另一种切法」：一次短淡出把新旧视图接上，
+  // 避免节点整体跳变；减弱动态时直接切。
+  function switchView(apply) {
+    var world = document.getElementById('world');
+    if (!world || reduceMotion.matches) { apply(); return; }
+    world.classList.add('switching');
+    window.setTimeout(function () {
+      apply();
+      window.requestAnimationFrame(function () { world.classList.remove('switching'); });
+    }, 140);
+  }
   // 视图选择器：直接跳到某个子系统内部图，不必先在总图里找到那个节点。
   document.getElementById('scopeSelect').addEventListener('change', function (e) {
     var value = e.target.value;
-    state.scopeStack = value && value !== 'global' ? value.split('/') : [];
-    state.selected = null;
-    renderScope(false);
-    fit();
+    switchView(function () {
+      state.scopeStack = value && value !== 'global' ? value.split('/') : [];
+      state.selected = null;
+      renderScope(false);
+      fit();
+    });
   });
   document.getElementById('btnIn').addEventListener('click', function () { centerZoom(1.2); });
   document.getElementById('btnOut').addEventListener('click', function () { centerZoom(1 / 1.2); });
