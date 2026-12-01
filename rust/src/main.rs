@@ -1,41 +1,69 @@
-//! 二进制入口。P0 阶段只有自检命令，后续按计划接入完整命令面。
+//! 二进制入口。P1 阶段只有只读命令，写命令在 P2 接入。
 
-use arch_grower::state;
+use arch_grower::{model::Project, state, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+/// 支持的全局选项：`--state-dir DIR`（必须在子命令之后，与 Python 的预扫描语义
+/// 不同——Rust 版统一允许放在任意位置）。
+fn take_state_dir(args: &mut Vec<String>) -> Option<PathBuf> {
+    let mut found = None;
+    let mut kept = Vec::with_capacity(args.len());
+    let mut it = std::mem::take(args).into_iter();
+    while let Some(arg) = it.next() {
+        if arg == "--state-dir" {
+            found = it.next().map(PathBuf::from);
+        } else if let Some(rest) = arg.strip_prefix("--state-dir=") {
+            found = Some(PathBuf::from(rest));
+        } else {
+            kept.push(arg);
+        }
+    }
+    *args = kept;
+    found
+}
+
+fn open_project(state_dir: Option<PathBuf>) -> Result<Project, ExitCode> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let dir = state_dir.unwrap_or_else(|| state::resolve_state_dir(&cwd));
+    match Project::load(&dir) {
+        Ok(p) => Ok(p),
+        Err(msg) => {
+            eprintln!("{msg}");
+            Err(ExitCode::FAILURE)
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let state_dir = take_state_dir(&mut args);
+
     match args.first().map(String::as_str) {
         Some("version") | Some("--version") => {
             println!("arch-grower {} (rust)", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         Some("roundtrip") => {
-            let mut dir: Option<PathBuf> = None;
-            let mut it = args[1..].iter();
-            while let Some(arg) = it.next() {
-                match arg.as_str() {
-                    "--state-dir" => dir = it.next().map(PathBuf::from),
-                    other => {
-                        eprintln!("未知参数：{other}");
-                        return ExitCode::from(2);
-                    }
-                }
-            }
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            let state_dir = dir.unwrap_or_else(|| state::resolve_state_dir(&cwd));
-            roundtrip(&state_dir)
+            let dir = state_dir.unwrap_or_else(|| state::resolve_state_dir(&cwd));
+            roundtrip(&dir)
         }
+        Some("status") => match open_project(state_dir) {
+            Ok(project) => {
+                println!("{}", views::status(&project));
+                ExitCode::SUCCESS
+            }
+            Err(code) => code,
+        },
         _ => {
-            eprintln!("用法：arch-grower <version|roundtrip> [--state-dir DIR]");
+            eprintln!("用法：arch-grower <version|roundtrip|status> [--state-dir DIR]");
             ExitCode::from(2)
         }
     }
 }
 
 /// 自检：把状态文件读入再按 Python 格式写出，逐字节比对。
-/// 这是整个移植的第一道门——格式漂移在这里就会被抓住。
 fn roundtrip(state_dir: &PathBuf) -> ExitCode {
     if !state_dir.is_dir() {
         eprintln!("状态目录不存在：{}", state_dir.display());
