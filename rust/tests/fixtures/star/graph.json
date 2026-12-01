@@ -1,0 +1,52 @@
+{
+  "step": 1,
+  "topology": "star",
+  "nodes": [
+    {
+      "id": "core_hub",
+      "label": "? 核心调度与事件中枢",
+      "status": "hole",
+      "type": "port",
+      "role": "hub",
+      "spec": "待定义中心中枢的通信协议、状态边界与事件分发规则",
+      "file_path": "",
+      "last_tag": ""
+    },
+    {
+      "id": "spoke_a",
+      "label": "? 外围通道 / 模块 A",
+      "status": "hole",
+      "type": "port",
+      "role": "spoke",
+      "spec": "待定义接入中枢的第一个核心能力或交互通道",
+      "file_path": "",
+      "last_tag": ""
+    },
+    {
+      "id": "spoke_b",
+      "label": "? 外围通道 / 模块 B",
+      "status": "hole",
+      "type": "port",
+      "role": "spoke",
+      "spec": "待定义接入中枢的第二个核心能力或执行模块",
+      "file_path": "",
+      "last_tag": ""
+    }
+  ],
+  "edges": [
+    {
+      "from": "core_hub",
+      "to": "spoke_a",
+      "contract": "TBD",
+      "kind": "bidirectional"
+    },
+    {
+      "from": "core_hub",
+      "to": "spoke_b",
+      "contract": "TBD",
+      "kind": "bidirectional"
+    }
+  ],
+  "version": 1,
+  "rev": 1
+}
