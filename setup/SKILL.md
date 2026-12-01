@@ -20,7 +20,7 @@ description: Configure where arch-grower keeps its state and initialize it in th
 **问题 1：状态放在哪？**
 
 - ① 工作区 `.arch/`（推荐）——随项目走，别人接手能看到图与决策记录；代价是项目里多一个目录，提交时要选好忽略项。
-- ② `D:\arch-grower\<项目名>`——项目目录保持干净；代价是索引只在本机，换机器要重新指路。
+- ② 全局仓库 `~/.arch-grower/<项目名>`——项目目录保持干净，状态集中放用户目录；代价是索引只在本机，换机器要重新指路。想把状态放别的盘（比如 `D:\arch-grower-store`）就设环境变量 `ARCH_STORE_HOME` 指向它。**不要用 `D:\arch-grower`**：Windows 路径不区分大小写，那通常就是 arch-grower 仓库自己的目录。
 - ③ 自定义绝对路径——放到同步盘或另一块盘时用；路径由用户填。
 
 **问题 2：只在选了 ① 且工作区有 `.git` 时问**——`.gitignore` 加什么？
@@ -45,8 +45,10 @@ python "<技能目录>/scripts/arch_cli.py" init --seed "<一句话意图>" --em
 **② / ③ 外部目录**——`--state-dir` 必须写在子命令**之前**（引擎在导入前预扫描它，位置放错会被当普通参数丢掉）：
 
 ```bash
-python "<技能目录>/scripts/arch_cli.py" --state-dir "D:\arch-grower\<项目名>" init --seed "<一句话意图>" --embed
+python "<技能目录>/scripts/arch_cli.py" --state-dir "~/.arch-grower/<项目名>" init --seed "<一句话意图>" --embed
 ```
+
+`~` 在 bash 里能展开；在 PowerShell 里写成 `$HOME\.arch-grower\<项目名>`，或用一个真实绝对路径。
 
 项目名取工作区目录名。若该目录已被另一个同名项目占用（打开它的 `state.json` 看 `project_root`），不要覆盖，改用 ③ 让用户指定路径。
 

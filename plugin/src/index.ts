@@ -208,13 +208,13 @@ export function createMcpCaller(projectDir: string, python: string, stateDir: st
   }
 }
 
-/** 外部状态仓库根：与服务端同款规则（ARCH_STORE_HOME → D:\arch-grower → 用户目录）。 */
+/** 外部状态仓库根：与服务端同款规则（ARCH_STORE_HOME → ~/.arch-grower）。 */
 function storeHome(): string {
   const explicit = process.env.ARCH_STORE_HOME?.trim()
   if (explicit) {
     return explicit
   }
-  return existsSync('D:/') ? 'D:/arch-grower' : join(homedir(), '.arch-grower')
+  return join(homedir(), '.arch-grower')
 }
 
 /** 状态目录可能在工作区之外：环境变量 → 工作区 .arch → 全局索引 → 工作区 .arch。 */

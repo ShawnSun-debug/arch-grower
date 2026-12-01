@@ -13,12 +13,15 @@ if TYPE_CHECKING:  # 仅为类型注解：运行时不导入，省掉读命令�
 ENGINE_VERSION = "0.2.0"
 
 def _store_home() -> Path:
-    """外部状态仓库的根：默认 D:\\arch-grower，没有 D 盘时退到用户目录。"""
+    """外部状态仓库的根：默认 ~/.arch-grower。
+
+    不能默认 `D:\\arch-grower`——Windows 路径不区分大小写，那恰好是本仓库目录
+    （`D:\\Arch-Grower`），状态会被写进源码树里。要放别的盘请设 ARCH_STORE_HOME。
+    """
     explicit = os.environ.get("ARCH_STORE_HOME", "").strip()
     if explicit:
         return Path(explicit).expanduser()
-    drive_d = Path("D:/")
-    return (drive_d / "arch-grower") if drive_d.exists() else Path.home() / ".arch-grower"
+    return Path.home() / ".arch-grower"
 
 
 def _state_index_file() -> Path:

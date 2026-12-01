@@ -16,3 +16,6 @@ ENV/
 build/
 dist/
 *.egg-info/
+smoke-ext/
+dbg-ext/
+fix-ext/
