@@ -1,16 +1,21 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { Context } from '@deepseek-ai/cordis'
+
+import { McpSession } from './mcp.js'
+
+export { McpSession } from './mcp.js'
 
 export const name = 'arch-grower'
+
 export const inject = ['tools']
 
 export interface Config {
-  /** 项目根目录；缺省时依次看 ARCH_ROOT 与会话 cwd。 */
+  /** 目标项目根目录；留空时按 ARCH_ROOT → 会话工作目录 的顺序推断。 */
   projectDir?: string
-  /** Python 可执行文件，缺省 python。 */
+  /** Python 解释器，默认 `python`。 */
   python?: string
 }
 
@@ -20,163 +25,79 @@ export interface RunResult {
   stderr: string
 }
 
-/** 唯一对外接缝：给定命令行参数，返回退出码与输出。测试用它注入假实现。 */
 export type Runner = (args: string[]) => Promise<RunResult>
 
+/** 工具调用器：常驻 MCP 与 CLI 回退都实现这一接口。 */
+export interface ArchCaller {
+  call(tool: string, args: Record<string, unknown>): Promise<{ content: string }>
+  close?(): void
+}
+
+interface ToolSpec {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+  output: Record<string, unknown>
+  execute: (args: Record<string, unknown>) => Promise<{ content: string }>
+}
+
 const textOutput = {
-  schema: {
-    type: 'object',
-    additionalProperties: false,
-    properties: { content: { type: 'string', required: true } },
-  } as const,
-  render: (_args: unknown, value: { content: string }) => [{ type: 'text' as const, text: value.content }],
-}
-
-/** 项目目录解析顺序：显式配置 > ARCH_ROOT > 当前工作目录。 */
-export function resolveProjectDir(
-  explicit?: string,
-  env: Record<string, string | undefined> = process.env,
-  cwd: string = process.cwd(),
-): string {
-  const configured = explicit?.trim()
-  if (configured) {
-    return configured
-  }
-  const fromEnv = env.ARCH_ROOT?.trim()
-  if (fromEnv) {
-    return fromEnv
-  }
-  return cwd
-}
-
-/** 把引擎的失败变成可操作的一句话，原文照给，不改写。 */
-export function toUserError(result: RunResult): string {
-  const detail = (result.stderr || result.stdout).trim()
-  return detail || `arch_cli 退出码 ${result.code}`
-}
-
-/** 子进程 runner：在项目目录下调用内嵌 CLI。 */
-export function makeRunner(projectDir: string, python: string): Runner {
-  const cli = join(projectDir, '.arch', 'scripts', 'arch_cli.py')
-  return (args) => {
-    if (!existsSync(cli)) {
-      return Promise.resolve({
-        code: -1,
-        stdout: '',
-        stderr:
-          `没找到 ${cli}。这个项目还没有内嵌引擎：先在项目根目录运行 ` +
-          '`python -m arch_grower bootstrap`，或把本插件的 projectDir 指向已有 .arch 的项目。',
-      })
-    }
-    return new Promise<RunResult>((resolve, reject) => {
-      const child = spawn(python, [cli, ...args], { cwd: projectDir, windowsHide: true })
-      let stdout = ''
-      let stderr = ''
-      child.stdout.on('data', (chunk: Buffer | string) => {
-        stdout += String(chunk)
-      })
-      child.stderr.on('data', (chunk: Buffer | string) => {
-        stderr += String(chunk)
-      })
-      child.on('error', reject)
-      child.on('close', (code: number | null) => {
-        resolve({ code: code ?? -1, stdout, stderr })
-      })
-    })
-  }
-}
-
-/** 跑一条 CLI 命令；失败时抛引擎原文。 */
-export async function runCli(run: Runner, args: string[]): Promise<{ content: string }> {
-  const result = await run(args)
-  if (result.code !== 0) {
-    throw new Error(toUserError(result))
-  }
-  return { content: result.stdout.trim() }
+  schema: { type: 'string' as const },
+  render: (value: unknown) => (typeof value === 'string' ? value : String(value)),
 }
 
 function str(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-export interface ToolSpec {
-  name: string
-  description: string
-  parameters: Record<string, unknown>
-  output: typeof textOutput
-  execute: (args: Record<string, unknown>) => Promise<{ content: string }>
+/** 把引擎报错收敛成用户看得懂的一句话，保留原文关键部分。 */
+export function toUserError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : String(error)
+  const detail = message.replace(/\s+/g, ' ').trim()
+  return new Error(detail || '架构引擎执行失败，且没有给出原因。')
 }
 
-/** 只读工具集合。新增工具只加数据，不重复样板。 */
-export function createReadTools(run: Runner): ToolSpec[] {
-  return [
-    {
-      name: 'arch_status',
-      description: '读取 arch-grower 项目的架构状态：阶段、节点数、当前焦点与下一步建议。只读。',
-      parameters: { type: 'object', additionalProperties: false, properties: {} },
-      output: textOutput,
-      execute: () => runCli(run, ['status']),
-    },
-    {
-      name: 'arch_focus',
-      description:
-        '取当前推演焦点：该做什么、能做多少、为什么被卡住。可聚焦到某个节点或某个子系统。只读。',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          node: { type: 'string', description: '聚焦到某个节点 id，留空则用全局焦点' },
-          scope: { type: 'string', description: '子系统超级节点 id，留空表示顶层' },
-        },
-      },
-      output: textOutput,
-      execute: (args) => {
-        const argv = ['focus']
-        const node = str(args.node)
-        const scope = str(args.scope)
-        if (node) {
-          argv.push('--node', node)
-        }
-        if (scope) {
-          argv.push('--in', scope)
-        }
-        return runCli(run, argv)
-      },
-    },
-    {
-      name: 'arch_facts',
-      description: '读取已核实的 constrains/facts 记录，用来确认实现时不能违反的外部约束。只读。',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          node: { type: 'string', description: '只看某个节点的记录' },
-          all: { type: 'boolean', description: '包含全部节点，而不只是当前焦点' },
-          withSuperseded: { type: 'boolean', description: '同时列出已被取代的旧记录' },
-        },
-      },
-      output: textOutput,
-      execute: (args) => {
-        const argv = ['facts']
-        const node = str(args.node)
-        if (node) {
-          argv.push('--node', node)
-        }
-        if (args.all === true) {
-          argv.push('--all')
-        }
-        if (args.withSuperseded === true) {
-          argv.push('--with-superseded')
-        }
-        return runCli(run, argv)
-      },
-    },
-  ]
+export function resolveProjectDir(explicit?: string, env: string | undefined = process.env.ARCH_ROOT, cwd: string = process.cwd()): string {
+  const candidate = explicit?.trim() || env?.trim() || cwd
+  return candidate
 }
 
-/** 为兼容既有调用保留：只跑 status。 */
-export async function archStatus(run: Runner): Promise<{ content: string }> {
-  return runCli(run, ['status'])
+/** CLI 回退执行器：老项目没有 arch_mcp.py 时仍然可用。 */
+export function makeRunner(projectDir: string, python: string): Runner {
+  const script = join(projectDir, '.arch', 'scripts', 'arch_cli.py')
+  return async (args: string[]) => {
+    if (!existsSync(script)) {
+      throw new Error(
+        `${projectDir} 里没有 .arch/scripts/arch_cli.py，这个项目还没有初始化 arch-grower。` +
+          '先在项目根目录跑 `python -m arch_grower init --seed "..." --embed`，或把插件配置的 projectDir 指到已有 .arch 的项目。',
+      )
+    }
+    const { spawn } = await import('node:child_process')
+    return new Promise<RunResult>((resolve, reject) => {
+      const child = spawn(python, [script, ...args], { cwd: projectDir })
+      let stdout = ''
+      let stderr = ''
+      child.stdout?.setEncoding('utf8')
+      child.stderr?.setEncoding('utf8')
+      child.stdout?.on('data', (chunk: string) => {
+        stdout += chunk
+      })
+      child.stderr?.on('data', (chunk: string) => {
+        stderr += chunk
+      })
+      child.on('error', (error) => reject(new Error(`无法运行 ${python}：${error.message}`)))
+      child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }))
+    })
+  }
+}
+
+export async function runCli(run: Runner, args: string[]): Promise<{ content: string }> {
+  const result = await run(args)
+  if (result.code !== 0) {
+    const detail = (result.stderr || result.stdout).trim()
+    throw new Error(detail || `arch ${args[0]} 执行失败（退出码 ${result.code}）。`)
+  }
+  return { content: result.stdout.trim() }
 }
 
 function required(args: Record<string, unknown>, key: string, toolName: string): string {
@@ -187,15 +108,161 @@ function required(args: Record<string, unknown>, key: string, toolName: string):
   return value
 }
 
-function optionalFlag(argv: string[], args: Record<string, unknown>, key: string, flag: string): void {
-  const value = str(args[key])
-  if (value) {
-    argv.push(flag, value)
+/** 把外部参数规范成 MCP 的入参命名，CLI 回退也从这一份映射。 */
+function normalizeFocus(args: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {}
+  if (str(args.node)) normalized.node_id = str(args.node)
+  if (str(args.scope)) normalized.scope = str(args.scope)
+  return normalized
+}
+
+function normalizeFacts(args: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {}
+  if (str(args.node)) normalized.node_id = str(args.node)
+  if (args.all) normalized.all = true
+  if (args.with_superseded) normalized.with_superseded = true
+  return normalized
+}
+
+function normalizeCollapse(args: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {
+    node_id: required(args, 'node', 'arch_collapse'),
+    label: required(args, 'label', 'arch_collapse'),
+    spec: required(args, 'spec', 'arch_collapse'),
+  }
+  if (str(args.stage)) normalized.stage = str(args.stage)
+  if (str(args.role)) normalized.role = str(args.role)
+  if (str(args.scope)) normalized.scope = str(args.scope)
+  return normalized
+}
+
+function normalizeAddNode(args: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = {
+    node_id: required(args, 'node', 'arch_add_node'),
+    label: required(args, 'label', 'arch_add_node'),
+    spec: required(args, 'spec', 'arch_add_node'),
+  }
+  if (str(args.status)) normalized.status = str(args.status)
+  if (str(args.after)) normalized.after_node = str(args.after)
+  if (str(args.before)) normalized.before_node = str(args.before)
+  if (str(args.scope)) normalized.scope = str(args.scope)
+  return normalized
+}
+
+/** 把规范化后的参数翻成 CLI 旗标（仅回退路径使用）。 */
+function toCliArgs(tool: string, args: Record<string, unknown>): string[] {
+  const flag = (argv: string[], key: string, name: string): void => {
+    const value = args[key]
+    if (typeof value === 'string' && value) argv.push(name, value)
+  }
+  switch (tool) {
+    case 'arch_status':
+      return ['status']
+    case 'arch_focus': {
+      const argv = ['focus']
+      flag(argv, 'node_id', '--node')
+      flag(argv, 'scope', '--in')
+      return argv
+    }
+    case 'arch_facts': {
+      const argv = ['facts']
+      flag(argv, 'node_id', '--node')
+      if (args.all) argv.push('--all')
+      if (args.with_superseded) argv.push('--with-superseded')
+      return argv
+    }
+    case 'arch_collapse': {
+      const argv = ['collapse', '--node', String(args.node_id), '--label', String(args.label), '--spec', String(args.spec)]
+      flag(argv, 'stage', '--stage')
+      flag(argv, 'role', '--role')
+      flag(argv, 'scope', '--in')
+      return argv
+    }
+    case 'arch_add_node': {
+      const argv = ['add-node', '--node', String(args.node_id), '--label', String(args.label), '--spec', String(args.spec)]
+      flag(argv, 'status', '--status')
+      flag(argv, 'after_node', '--after')
+      flag(argv, 'before_node', '--before')
+      flag(argv, 'scope', '--in')
+      return argv
+    }
+    default:
+      throw new Error(`未知工具 ${tool}。`)
   }
 }
 
-/** 写工具集合。写盘前的校验（80 字上限、熔断、不变式）由引擎负责，这里只做必填前置。 */
-export function createWriteTools(run: Runner): ToolSpec[] {
+/** CLI 回退调用器：每次调用起一个进程（老项目没有 MCP 服务端时使用）。 */
+export function createCliCaller(run: Runner): ArchCaller {
+  return {
+    call: (tool, args) => runCli(run, toCliArgs(tool, args)),
+  }
+}
+
+/** 常驻 MCP 调用器：进程复用，单次调用约 1–2ms。 */
+export function createMcpCaller(projectDir: string, python: string): ArchCaller {
+  const session = new McpSession(projectDir, python, join(projectDir, '.arch', 'scripts', 'arch_mcp.py'))
+  return {
+    call: (tool, args) => session.call(tool, args),
+    close: () => session.close(),
+  }
+}
+
+/** 优先常驻 MCP；缺服务端脚本时回退到 CLI，保证老项目可用。 */
+export function createCaller(projectDir: string, python: string): ArchCaller {
+  if (existsSync(join(projectDir, '.arch', 'scripts', 'arch_mcp.py'))) {
+    return createMcpCaller(projectDir, python)
+  }
+  return createCliCaller(makeRunner(projectDir, python))
+}
+
+/** 为兼容既有调用保留：只跑 status。 */
+export async function archStatus(run: Runner): Promise<{ content: string }> {
+  return runCli(run, ['status'])
+}
+
+export function createReadTools(caller: ArchCaller): ToolSpec[] {
+  return [
+    {
+      name: 'arch_status',
+      description: '看当前推演进度：阶段、节点数、焦点、下一步建议。只读，不写盘。',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      output: textOutput,
+      execute: () => caller.call('arch_status', {}),
+    },
+    {
+      name: 'arch_focus',
+      description:
+        '取当前推演焦点的 1-Hop 切片：这个节点该做什么、能做到什么程度、为什么卡住。可聚焦到某个节点或子系统。只读。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          node: { type: 'string', description: '节点 id，可选' },
+          scope: { type: 'string', description: '子系统超级节点 id，可选' },
+        },
+      },
+      output: textOutput,
+      execute: (args) => caller.call('arch_focus', normalizeFocus(args)),
+    },
+    {
+      name: 'arch_facts',
+      description: '取已核实的外部事实（硬约束）。可按节点过滤，也可包含已被取代的旧记录。只读。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          node: { type: 'string', description: '节点 id，可选' },
+          all: { type: 'boolean', description: '展开全部事实，而不只是当前切片里的' },
+          with_superseded: { type: 'boolean', description: '连同已被取代的旧记录一起返回' },
+        },
+      },
+      output: textOutput,
+      execute: (args) => caller.call('arch_facts', normalizeFacts(args)),
+    },
+  ]
+}
+
+export function createWriteTools(caller: ArchCaller): ToolSpec[] {
   return [
     {
       name: 'arch_collapse',
@@ -215,26 +282,11 @@ export function createWriteTools(run: Runner): ToolSpec[] {
         required: ['node', 'label', 'spec'],
       },
       output: textOutput,
-      execute: async (args) => {
-        const argv = [
-          'collapse',
-          '--node',
-          required(args, 'node', 'arch_collapse'),
-          '--label',
-          required(args, 'label', 'arch_collapse'),
-          '--spec',
-          required(args, 'spec', 'arch_collapse'),
-        ]
-        optionalFlag(argv, args, 'stage', '--stage')
-        optionalFlag(argv, args, 'role', '--role')
-        optionalFlag(argv, args, 'scope', '--in')
-        return runCli(run, argv)
-      },
+      execute: async (args) => caller.call('arch_collapse', normalizeCollapse(args)),
     },
     {
       name: 'arch_add_node',
-      description:
-        '在流水线上新增一个节点（默认空洞）。spec 只能是一句话职责（最多 80 字）。会写盘。',
+      description: '在流水线上新增一个节点（默认空洞）。spec 只能是一句话职责（最多 80 字）。会写盘。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -250,22 +302,7 @@ export function createWriteTools(run: Runner): ToolSpec[] {
         required: ['node', 'label', 'spec'],
       },
       output: textOutput,
-      execute: async (args) => {
-        const argv = [
-          'add-node',
-          '--node',
-          required(args, 'node', 'arch_add_node'),
-          '--label',
-          required(args, 'label', 'arch_add_node'),
-          '--spec',
-          required(args, 'spec', 'arch_add_node'),
-        ]
-        optionalFlag(argv, args, 'status', '--status')
-        optionalFlag(argv, args, 'after', '--after')
-        optionalFlag(argv, args, 'before', '--before')
-        optionalFlag(argv, args, 'scope', '--in')
-        return runCli(run, argv)
-      },
+      execute: async (args) => caller.call('arch_add_node', normalizeAddNode(args)),
     },
   ]
 }
@@ -273,9 +310,11 @@ export function createWriteTools(run: Runner): ToolSpec[] {
 export function apply(ctx: Context, config: Config = {}): void {
   const projectDir = resolveProjectDir(config.projectDir)
   const python = config.python?.trim() || 'python'
-  const run = makeRunner(projectDir, python)
+  const caller = createCaller(projectDir, python)
 
-  for (const tool of [...createReadTools(run), ...createWriteTools(run)]) {
+  for (const tool of [...createReadTools(caller), ...createWriteTools(caller)]) {
     ctx.effect(() => ctx.tools.register(defineTool(tool as never)))
   }
+  // 常驻进程随插件生命周期回收；CLI 回退没有 close，可选。
+  ctx.effect(() => () => caller.close?.())
 }
