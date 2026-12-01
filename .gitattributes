@@ -1,2 +1,3 @@
-# 状态 fixture 按字节对拍，禁止 git 做行尾转换
+# 状态 fixture 与对拍 golden 按字节比较，禁止 git 做行尾转换
 rust/tests/fixtures/** -text
+rust/tests/golden/** -text
