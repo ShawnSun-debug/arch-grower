@@ -1,0 +1,90 @@
+# 用 Rust 全量重写底层后端（去掉 Python 运行时依赖）
+
+> 状态：P0 进行中。本文是设计稿与验收契约，不是宣传材料。
+> 动机：每台新电脑都要先装 Python 3.10+；插件/面板启动还要 spawn 解释器。
+> 目标产物：单文件静态二进制 `arch-grower`（Windows/macOS/Linux），同时承担 CLI、MCP stdio 服务端、本地看板服务与 `export-ui`。
+
+## 判定标准（这次做不做、做完了没有）
+
+**开工判定（已满足）**
+
+- 本机 `cargo` 可用、crates.io 可达、能链接出可执行文件：已实测 `cargo build --release` 通过。
+- 现有引擎无第三方 Python 依赖（stdlib only），语义边界可枚举：已核，8,614 行。
+
+**逐阶段完成判定（全部可观测）**
+
+| 阶段 | 判定 |
+| :--- | :--- |
+| P0 状态层 | 真实 Python 写出的 `graph.json` / `records.json`，Rust 读入再写出后**字节完全相同**（含键顺序、缩进、结尾换行、非 ASCII 原样） |
+| P1 只读视图 | `status` / `focus` / `export-ui` 在 20 份 fixtures 上与 Python 输出**结构相等**（canonical JSON），差异为 0；看板截图同一状态逐像素一致 |
+| P2 写路径 | 500 步随机操作 × 50 种子，终态 canonical 相等且 `rev` 序列一致；不变式 I1–I11 每条都有对应用例 |
+| P3 接口层 | 现有 20 个插件测试指向 Rust 二进制全过；MCP `tools/list` 的 schema 与 Python 版逐字段相等 |
+| P4 分发 | 零 Python 环境（PATH 里删掉 python）下：面板能起、能折叠、能导出；二进制 < 8MB，冷启动 < 50ms |
+| P5 切换 | 默认走 Rust 一个发布周期无回归，再删 Python 实现 |
+
+**放弃判定**：若 P1 的结构相等率 < 95% 且 2 周内无法收敛，回退到「PyInstaller 打包」方案（用户仍不见 Python，但保留 Python 语义）。
+
+## 非目标
+
+- 不改数据格式、不引入 Rust 独有字段；老项目必须原样可读。
+- 不改看板前端（模板是纯 HTML/JS，原样复用）。
+- 不重写技能文档的**内容**，只改其中「`python .arch/scripts/arch_cli.py`」这类调用写法。
+- 首版不追求 gix（纯 Rust git）替换 `git` 子进程，先保持行为一致。
+
+## 架构
+
+单个 crate `arch-grower`，一个二进制，子命令分流：
+
+```
+arch-grower <命令> ...        # 与现 CLI 命令面一致（status/focus/collapse/...）
+arch-grower mcp [--root DIR]  # JSON-RPC over stdio，替换 arch_mcp.py
+arch-grower serve [--port N]  # 本地看板 HTTP，替换 serve.py
+```
+
+模块划分（对应现有 Python 文件，便于逐块对拍）：
+
+| Rust 模块 | 对应 Python | 说明 |
+| :--- | :--- | :--- |
+| `state` | `common.py` | 状态目录解析、保序 JSON 读写、原子写、锁 |
+| `model` | `graph.py` 的视图函数 | 节点/边/记录的类型化访问器（底层仍是 `serde_json::Value`） |
+| `kernel` | `kernel.py` | `GraphTx`：草稿 → 校验 → 提交，`rev` 递增 |
+| `invariants` | `invariants.py` | I1–I11 |
+| `ops::{graph,record,fold,patch}` | 同名 `*_ops.py` | 各命令实现 |
+| `views` | `views.py` | `status`/`focus` 等只读输出 |
+| `shadow` | `common.py` 的影子 git 部分 | 首版仍 spawn `git`，接口留好以便换 gix |
+| `cli` | `arch_cli.py` | 参数解析（手写，对齐 argparse 的宽松风格） |
+| `mcp` | `arch_mcp.py` | 工具 schema 与现有 `tools/list` 逐字段一致 |
+| `serve`/`dashboard` | `serve.py`/`dashboard.py` | 复用现有 HTML 模板 |
+
+**关键决策：状态用保序 JSON，不用严格 struct。** 引擎本来就是 dict + 默认值；严格结构体会在读旧数据时丢未知字段，这正是最危险的一类不兼容。`serde_json` 开 `preserve_order`，写回时保留原键序，等价于 Python dict 的插入顺序语义。
+
+## 对拍方法（这是这个项目的主线，不是附属工作）
+
+1. **golden fixtures**：用 Python 引擎跑一组脚本化场景（初始化、折叠、连边、失效、迁移旧格式……），把状态目录与 CLI stdout/stderr 一起存成 fixtures。
+2. **结构对拍**：两边输出做 canonical 化（递归排序键、统一数字表示）后比较，作为硬门。
+3. **字节对拍**：仅在状态文件上启用，用来抓格式化漂移（缩进、尾换行、Unicode 转义）。
+4. **随机序列**：固定种子生成操作序列，逐步比较 `rev` 与终态，覆盖顺序相关 bug。
+5. **看板对拍**：同一 fixture 分别由两边 `export-ui`，用 headless 截图比对。
+
+## 分阶段计划
+
+- **P0 状态层**（本阶段）：目录解析、读写、原子写、字节保真测试。产物：`rust/` crate + `roundtrip` 自检命令。
+- **P1 只读**：`model` + `views` 的 `status`/`focus`，再 `export-ui` 与 `serve`。此时可做到「看板零 Python」。
+- **P2 写路径**：`kernel` + `invariants` + 四个 `*_ops`，对拍 + 随机序列。
+- **P3 接口**：`cli` 全命令 + `mcp`，跑插件测试与技能文档里的命令面。
+- **P4 分发**：插件优先找二进制、回退 Python；技能包改为分发二进制；三平台构建。
+- **P5 切换**：默认 Rust，保留 Python 一版，再删。
+
+## 风险与对策
+
+| 风险 | 对策 |
+| :--- | :--- |
+| 错误文案被测试/文档引用 | 把文案收进常量表，与 Python 逐条对照 |
+| 老数据迁移逻辑遗漏 | `migration.py` 逐分支移植 + 老版本 fixtures |
+| Windows 路径/大小写差异 | `state` 层统一规范化，复用现有规则（小写 + 正斜杠） |
+| 原生模块在 DSH 里不可加载 | 首版走 spawn 二进制，napi-rs 作为可选优化，不阻塞主线 |
+| 双实现期两边漂移 | 切换前冻结 Python 端（只修 bug 不加功能） |
+
+## 工作量
+
+P0 约 2 天，P1 约 5 天，P2 约 8 天，P3 约 4 天，P4 约 3 天。合计约 3–4 周（集中投入）。

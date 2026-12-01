@@ -1,0 +1,6 @@
+//! arch-grower 的 Rust 后端。
+//!
+//! 与 Python 版的关系是「同一套状态语义的两个实现」：状态文件、命令面、
+//! MCP 工具 schema 都必须逐项对齐，对齐由 `rust/tests/` 下的对拍用例守着。
+
+pub mod state;
