@@ -179,12 +179,103 @@ export async function archStatus(run: Runner): Promise<{ content: string }> {
   return runCli(run, ['status'])
 }
 
+function required(args: Record<string, unknown>, key: string, toolName: string): string {
+  const value = str(args[key])
+  if (!value) {
+    throw new Error(`${toolName} 缺少必填参数 ${key}。`)
+  }
+  return value
+}
+
+function optionalFlag(argv: string[], args: Record<string, unknown>, key: string, flag: string): void {
+  const value = str(args[key])
+  if (value) {
+    argv.push(flag, value)
+  }
+}
+
+/** 写工具集合。写盘前的校验（80 字上限、熔断、不变式）由引擎负责，这里只做必填前置。 */
+export function createWriteTools(run: Runner): ToolSpec[] {
+  return [
+    {
+      name: 'arch_collapse',
+      description:
+        '把一个空洞折叠成实现节点。spec 只能是一句话职责（最多 80 字），实现细节与验收标准另有去处。会写盘。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          node: { type: 'string', description: '要折叠的节点 id' },
+          label: { type: 'string', description: '节点名，简短可读' },
+          spec: { type: 'string', description: '一句话职责，最多 80 字' },
+          stage: { type: 'string', description: '所属阶段，可选' },
+          role: { type: 'string', description: '角色：entry / exit / hub / spoke，可选' },
+          scope: { type: 'string', description: '子系统超级节点 id，可选' },
+        },
+        required: ['node', 'label', 'spec'],
+      },
+      output: textOutput,
+      execute: async (args) => {
+        const argv = [
+          'collapse',
+          '--node',
+          required(args, 'node', 'arch_collapse'),
+          '--label',
+          required(args, 'label', 'arch_collapse'),
+          '--spec',
+          required(args, 'spec', 'arch_collapse'),
+        ]
+        optionalFlag(argv, args, 'stage', '--stage')
+        optionalFlag(argv, args, 'role', '--role')
+        optionalFlag(argv, args, 'scope', '--in')
+        return runCli(run, argv)
+      },
+    },
+    {
+      name: 'arch_add_node',
+      description:
+        '在流水线上新增一个节点（默认空洞）。spec 只能是一句话职责（最多 80 字）。会写盘。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          node: { type: 'string', description: '新节点 id' },
+          label: { type: 'string', description: '节点名，简短可读' },
+          spec: { type: 'string', description: '一句话职责，最多 80 字' },
+          status: { type: 'string', description: 'hole / solid / fog，默认 hole' },
+          after: { type: 'string', description: '插在哪个节点之后，可选' },
+          before: { type: 'string', description: '插在哪个节点之前，可选' },
+          scope: { type: 'string', description: '子系统超级节点 id，可选' },
+        },
+        required: ['node', 'label', 'spec'],
+      },
+      output: textOutput,
+      execute: async (args) => {
+        const argv = [
+          'add-node',
+          '--node',
+          required(args, 'node', 'arch_add_node'),
+          '--label',
+          required(args, 'label', 'arch_add_node'),
+          '--spec',
+          required(args, 'spec', 'arch_add_node'),
+        ]
+        optionalFlag(argv, args, 'status', '--status')
+        optionalFlag(argv, args, 'after', '--after')
+        optionalFlag(argv, args, 'before', '--before')
+        optionalFlag(argv, args, 'scope', '--in')
+        return runCli(run, argv)
+      },
+    },
+  ]
+}
+
 export function apply(ctx: Context, config: Config = {}): void {
   const projectDir = resolveProjectDir(config.projectDir)
   const python = config.python?.trim() || 'python'
   const run = makeRunner(projectDir, python)
 
-  for (const tool of createReadTools(run)) {
+  for (const tool of [...createReadTools(run), ...createWriteTools(run)]) {
     ctx.effect(() => ctx.tools.register(defineTool(tool as never)))
   }
 }
