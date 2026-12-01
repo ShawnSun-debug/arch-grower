@@ -1,6 +1,6 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, model::Project, state, views};
+use arch_grower::{dashboard, focus, model::Project, state, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -60,6 +60,16 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("focus") => {
+            let node = take_option(&mut args, "--node");
+            match open_project(state_dir) {
+                Ok(project) => {
+                    println!("{}", focus::focus(&project, node.as_deref()));
+                    ExitCode::SUCCESS
+                }
+                Err(code) => code,
+            }
+        }
         Some("export-ui") => {
             let out = take_option(&mut args, "--out");
             let Some(out) = out else {

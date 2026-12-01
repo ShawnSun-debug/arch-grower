@@ -303,7 +303,7 @@ pub fn grave_line(g: &Value) -> String {
     line
 }
 
-fn open_line(o: &Value) -> String {
+pub fn open_line(o: &Value) -> String {
     let scope = scope_text(o.get("scope"));
     let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
     let owner = o.get("owner").and_then(Value::as_str).unwrap_or("");

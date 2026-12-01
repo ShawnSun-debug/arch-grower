@@ -4,6 +4,8 @@
 //! MCP 工具 schema 都必须逐项对齐，对齐由 `rust/tests/` 下的对拍用例守着。
 
 pub mod dashboard;
+#[allow(unused_imports)]
+pub mod focus;
 pub mod model;
 pub mod serve;
 pub mod state;

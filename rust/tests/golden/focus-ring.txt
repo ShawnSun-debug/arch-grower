@@ -1,0 +1,63 @@
+=== 北极星锚点与硬约束 ===
+
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前作用域: root [topology: ring · depth 0/2 · preset: standard] ===
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 1,
+  "focus_node": {
+    "id": "perceive",
+    "label": "? 感知与观测入口",
+    "status": "hole",
+    "type": "port",
+    "role": "entry",
+    "spec": "待定义系统每轮闭环如何接收外部触发或观测最新状态",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "act",
+      "to": "perceive",
+      "contract": "TBD (闭环反馈)",
+      "kind": "feedback"
+    }
+  ],
+  "downstream_edges": [
+    {
+      "from": "perceive",
+      "to": "decide",
+      "contract": "TBD"
+    }
+  ],
+  "neighbors": [
+    {
+      "id": "act",
+      "label": "? 执行与状态回写",
+      "status": "hole",
+      "type": "port",
+      "role": "exit",
+      "spec": "待定义执行外部动作并将结果反馈回下一轮感知的逻辑",
+      "impl": "planned"
+    },
+    {
+      "id": "decide",
+      "label": "? 决策与规划核心",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义基于当前状态做决策、路由或生成行动计划的逻辑",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": []
+}
+=== 相关记录（作用域：act, decide, perceive）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. perceive「? 感知与观测入口」（未决词：待定、待定义）
+  2. act「? 执行与状态回写」（未决词：待定、待定义）
+  3. decide「? 决策与规划核心」（未决词：待定、待定义）
+建议先讨论 'perceive'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。
