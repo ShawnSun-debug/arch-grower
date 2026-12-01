@@ -2,12 +2,13 @@
 
 import json
 import os
-import subprocess
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+if TYPE_CHECKING:  # 仅为类型注解：运行时不导入，省掉读命令的启动成本
+    import subprocess
 
 ENGINE_VERSION = "0.2.0"
 
@@ -343,7 +344,9 @@ def _shadow_enabled() -> bool:
     )
 
 
-def _run_shadow_git(args: List[str], check: bool = True) -> subprocess.CompletedProcess:
+def _run_shadow_git(args: List[str], check: bool = True) -> "subprocess.CompletedProcess":
+    import subprocess
+
     _migrate_legacy_shadow_git()
     # A parent Git process — a hook, a GUI, `git -C`, an IDE — exports GIT_DIR /
     # GIT_INDEX_FILE / GIT_WORK_TREE. Inheriting them would point the shadow
@@ -409,13 +412,83 @@ def _tracked_arch_extras(rev: str = "") -> List[str]:
     return [ln for ln in res.stdout.splitlines() if ln.strip() and ln not in keep]
 
 
+def _shadow_index_bytes() -> bytes:
+    """读 Shadow Git 索引原始字节；读不到返回空串。
+
+    索引里直接带着路径名，靠它就能判断「哪些文件已跟踪、有没有历史遗留的
+    `.arch/` 条目」，不必为此各起一次 `git ls-files`。
+    """
+    try:
+        return (SHADOW_GIT_DIR / "index").read_bytes()
+    except OSError:
+        return b""
+
+
+def _index_arch_extras(index: bytes) -> List[str]:
+    """从索引字节里挑出不属于白名单的 `.arch/` 路径（老版本曾整目录暂存）。"""
+    if not index:
+        return []
+    keep = {p.as_posix() for p in SHADOW_STATE_FILES}
+    found: List[str] = []
+    start = 0
+    while True:
+        head = index.find(b".arch/", start)
+        if head < 0:
+            break
+        end = index.find(b"\x00", head)
+        if end < 0:
+            break
+        path = index[head:end].decode("utf-8", "replace")
+        if path not in keep and path not in found:
+            found.append(path)
+        start = end + 1
+    return found
+
+
+def _index_tracks(index: bytes, paths: List[str]) -> bool:
+    """这些路径是否都已在索引里（都跟踪时可以用 `commit -a` 合并 add+commit）。
+
+    Git 索引里一律是正斜杠，Windows 上调用方传的是反斜杠，两种都试。
+    """
+    if not index or not paths:
+        return False
+    for path in paths:
+        raw = path.encode("utf-8")
+        if raw not in index and path.replace("\\", "/").encode("utf-8") not in index:
+            return False
+    return True
+
+
+def _shadow_head_sha() -> Optional[str]:
+    """直接读 HEAD/分支 ref 文件拿提交号，省掉 `rev-parse` 子进程。"""
+    try:
+        head = (SHADOW_GIT_DIR / "HEAD").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if head.startswith("ref:"):
+        ref = head.split(":", 1)[1].strip()
+        try:
+            return (SHADOW_GIT_DIR / ref).read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+    return head or None
+
+
+def _write_shadow_tag(name: str, sha: str) -> None:
+    """手写 loose tag ref，等价于 `git tag -f <name>`（git 会正常识别）。"""
+    ref = SHADOW_GIT_DIR / "refs" / "tags" / name
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    ref.write_text(sha + "\n", encoding="utf-8")
+
+
 def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = None) -> None:
     if not _shadow_enabled():
         return
     _init_shadow_git()
-    # Drop legacy non-state `.arch/` files from the index so later exports of
-    # them never leave a tracked-but-modified file that blocks `fork`.
-    legacy = _tracked_arch_extras()
+    index = _shadow_index_bytes()
+    # 老版本把整个 `.arch/` 都暂存过，留着会让导出文件成为「已跟踪且已修改」，
+    # 进而卡住 fork；这里按索引内容精准清理，且只在确实存在时起进程。
+    legacy = _index_arch_extras(index)
     if legacy:
         _run_shadow_git(["rm", "--cached", "-q", "--ignore-unmatch", "--", *legacy], check=False)
     if not paths:
@@ -428,36 +501,37 @@ def _shadow_commit(tag_name: str, message: str, paths: Optional[List[str]] = Non
             elif Path(p).exists():
                 targets.append(p)
     staged = [p for p in dict.fromkeys(targets) if Path(p).exists()]
-    if staged:
+    tracked = _index_tracks(index, staged)
+    if staged and not tracked:
         add_res = _run_shadow_git(["add", "-f", "--", *staged], check=False)
         if add_res.returncode != 0:
             raise ArchEngineError(
                 f"Shadow Git 暂存 {', '.join(staged)} 失败：{add_res.stderr.strip() or add_res.stdout.strip()}"
             )
-    # 空提交由 commit 自己报（返回 1 + "nothing to commit"），省掉一次
-    # `diff --cached --quiet`；身份用 -c 传入，仓库里不必存 config。
-    com_res = _run_shadow_git(
-        ["-c", "user.name=arch-grower", "-c", "user.email=arch@local", "commit", "-m", message],
-        check=False,
-    )
+    # 全部已跟踪时 `commit -a` 一次完成暂存+提交，省掉独立的 add 进程；
+    # 首次快照或新版本新增状态文件才回退到 add + commit。
+    commit_args = ["-c", "user.name=arch-grower", "-c", "user.email=arch@local", "commit"]
+    if staged and tracked:
+        commit_args.append("-a")
+    commit_args += ["-m", message]
+    # 空提交由 commit 自己报（返回 1 + "nothing to commit"）；身份用 -c 传入。
+    com_res = _run_shadow_git(commit_args, check=False)
     committed = com_res.returncode == 0
     if not committed:
         detail = com_res.stderr.strip() or com_res.stdout.strip()
         if "nothing to commit" not in detail and "nothing added to commit" not in detail:
             raise ArchEngineError(f"Shadow Git 提交快照失败：{detail}")
-    # `tag -f <name>` 默认打在当前 HEAD 上，省掉一次 `rev-parse --verify HEAD`。
-    tag_res = _run_shadow_git(["tag", "-f", tag_name], check=False)
-    if tag_res.returncode != 0:
-        if committed:
+    # 标签直接写 ref 文件：git 认 loose ref，省掉一次 `tag -f` 进程。
+    head = _shadow_head_sha()
+    if head:
+        _write_shadow_tag(tag_name, head)
+    elif committed:
+        tag_res = _run_shadow_git(["tag", "-f", tag_name], check=False)
+        if tag_res.returncode != 0:
             raise ArchEngineError(
                 f"Shadow Git 创建标签 '{tag_name}' 失败：{tag_res.stderr.strip() or tag_res.stdout.strip()}"
             )
-        head_res = _run_shadow_git(["rev-parse", "--verify", "HEAD"], check=False)
-        if head_res.returncode == 0:
-            raise ArchEngineError(
-                f"Shadow Git 创建标签 '{tag_name}' 失败：{tag_res.stderr.strip() or tag_res.stdout.strip()}"
-            )
-        # 仓库还没有任何提交：没东西可打标签，跳过（与旧行为一致）。
+    # 仓库还没有任何提交：没东西可打标签，跳过（与旧行为一致）。
 
 
 def _load_graph() -> Dict[str, Any]:
@@ -477,6 +551,8 @@ def _atomic_write(path: Path, text: str) -> None:
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    import tempfile
+
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:

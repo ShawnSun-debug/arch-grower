@@ -1629,15 +1629,20 @@ class PresetAndBootstrapTest(EngineTestCase):
         )
         self.assertLessEqual(len(init_calls), 4, f"init 的 git 调用过多：{init_calls}")
 
-        self.assertEqual(
-            len([c for c in calls if c and c[0] == "add"]), 1,
-            f"暂存应当合并成一次 git add，实际：{calls}",
-        )
+        # 状态文件在首次快照后都已进索引，后续写用 `commit -a` 一次完成
+        # 「暂存 + 提交」，不再单独起 `git add`。
         self.assertFalse(
-            [c for c in calls if c and c[0] == "diff"],
-            f"空提交交给 commit 自己判断，不该再跑 diff：{calls}",
+            [c for c in calls if c and c[0] == "add"],
+            f"已跟踪时应当用 commit -a 合并暂存，不该再单独 add：{calls}",
         )
-        self.assertLessEqual(len(calls), 4, f"一次写入的 git 调用过多：{calls}")
+        commits = [c for c in calls if "commit" in c]
+        self.assertEqual(len(commits), 1, f"一次写入应当只有一个 commit：{calls}")
+        self.assertIn("-a", commits[0], f"commit 应带 -a 合并暂存：{commits[0]}")
+        self.assertFalse(
+            [c for c in calls if c and c[0] in {"diff", "rev-parse", "tag", "ls-files"}],
+            f"标签直写 ref、HEAD 读文件、索引直接解析，不该再起这些进程：{calls}",
+        )
+        self.assertLessEqual(len(calls), 1, f"一次写入最多一个 git 进程，实际：{calls}")
 
     def test_bootstrap_embeds_cli_and_shadow_git_excludes_scripts(self) -> None:
         out = arch_cli.op_bootstrap()
