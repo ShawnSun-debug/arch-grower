@@ -20,11 +20,12 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
 
     let mut out: Vec<String> = Vec::new();
     out.push("=== 北极星锚点与硬约束 ===".to_string());
-    out.push(String::new());
 
-    // 北极星议程：只有真的写了 SEED.md 才输出，避免给所有项目加噪声。
+    // 北极星议程：只有真的写了 SEED.md 才输出。排版按 Python：
+    // 有种子时「标题 → 种子原文（自带上部标题与空行）」；没有种子时补一个空行。
     if let Some(seed) = read_seed(project) {
         out.push(seed);
+    } else {
         out.push(String::new());
     }
 
@@ -105,7 +106,11 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
 }
 
 fn read_seed(project: &Project) -> Option<String> {
-    let raw = std::fs::read_to_string(project.dir.join("SEED.md")).ok()?;
+    // Python 用文本模式读，通用换行会把 CRLF 归一成 LF；这里显式做一遍，
+    // 否则 Windows 上种子段多出 \r，输出对拍会差一个字节。
+    let raw = std::fs::read_to_string(project.dir.join("SEED.md"))
+        .ok()?
+        .replace("\r\n", "\n");
     let text = raw.trim();
     if text.is_empty() {
         None

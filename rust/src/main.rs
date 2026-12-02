@@ -1,6 +1,6 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, focus, model::Project, state, views};
+use arch_grower::{dashboard, focus, model::Project, ops, state, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -60,6 +60,22 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("collapse") => {
+            let node = take_option(&mut args, "--node").unwrap_or_default();
+            let label = take_option(&mut args, "--label");
+            let spec = take_option(&mut args, "--spec");
+            let file_path = take_option(&mut args, "--file-path");
+            let stage = take_option(&mut args, "--stage");
+            let role = take_option(&mut args, "--role");
+            let args = ops::CollapseArgs { node, label, spec, file_path, stage, role };
+            match open_project(state_dir) {
+                Ok(project) => match ops::collapse(&project.dir, &args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("{msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("focus") => {
             let node = take_option(&mut args, "--node");
             match open_project(state_dir) {

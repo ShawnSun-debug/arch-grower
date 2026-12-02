@@ -33,6 +33,9 @@
   - 完成 `export-ui`：4 份 fixture 的 payload 与整页 HTML 逐字节一致（时间戳归一化）；`<script id="arch-data">` 的 Python 兼容序列化已复刻。
   - 完成 `serve` 只读路由：`GET /`、`/api/data`、`/api/rev`；POST 返回 501 并说明写接口待 P2。
   - 待办：超级节点的骨架/子系统 payload；`generated_at` 目前用 UTC（Python 用本地时间），对拍时归一化，进 P2 前改成真实本地时间。
+- **P2（进行中）**：
+  - 完成 `collapse`：字段写入顺序、`step+1`、`rev+1`、原子写、影子快照（`git commit` + 直接写 tag ref）、回执文案 + 焦点，与 Python 逐字节/逐行一致。
+  - 待办：不变式 I1–I11 尚未在 Rust 侧强制执行（当前只覆盖合法输入的成功路径），错误文案未对拍；`connect` / `disconnect` / `add-node` / `deactivate` / `fold` 等尚未移植。
 - **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
 
 ## 非目标

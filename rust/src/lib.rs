@@ -8,5 +8,7 @@ pub mod dashboard;
 pub mod focus;
 pub mod model;
 pub mod serve;
+pub mod ops;
+pub mod shadow;
 pub mod state;
 pub mod views;

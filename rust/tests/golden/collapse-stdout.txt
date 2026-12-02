@@ -1,0 +1,63 @@
+已锁定节点 'entry_input' (核心变换)，快照 arch-step-02。
+
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+并发上传与断点续传
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 2,
+  "focus_node": {
+    "id": "core_transform",
+    "label": "? 核心处理黑盒",
+    "status": "hole",
+    "type": "port",
+    "spec": "待定义核心业务变换逻辑",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "TBD"
+    }
+  ],
+  "downstream_edges": [
+    {
+      "from": "core_transform",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ],
+  "neighbors": [
+    {
+      "id": "entry_input",
+      "label": "核心变换",
+      "status": "solid",
+      "type": "port",
+      "spec": "把输入转成输出，失败重试两次。",
+      "file_path": "src/core.py",
+      "impl": "planned"
+    },
+    {
+      "id": "final_output",
+      "label": "? 最终输出与动作",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义系统的最终交付形态或副作用",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": []
+}
+=== 相关记录（作用域：core_transform, entry_input, final_output）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. core_transform「? 核心处理黑盒」（未决词：待定、待定义）
+  2. final_output「? 最终输出与动作」（未决词：待定、待定义）
+建议先讨论 'core_transform'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。
