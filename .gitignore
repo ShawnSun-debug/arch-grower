@@ -19,3 +19,6 @@ dist/
 smoke-ext/
 dbg-ext/
 fix-ext/
+
+# 打包时由 scripts/sync_skill.py 生成（见 plugin/scripts/sync-skills.mjs）
+plugin/skills/

@@ -6,12 +6,15 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 
 import { McpSession } from './mcp.js'
+import { registerSkills } from './skills.js'
 
 export { McpSession } from './mcp.js'
+export { createSkillProvider, splitFrontmatter } from './skills.js'
+export type { LoadedSkill, SkillCandidate, SkillProvider } from './skills.js'
 
 export const name = 'arch-grower'
 
-export const inject = ['tools']
+export const inject = ['tools', 'skills']
 
 export interface Config {
   /** 目标项目根目录；留空时按 ARCH_ROOT → 会话工作目录 的顺序推断。 */
@@ -352,6 +355,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   for (const tool of [...createReadTools(caller), ...createWriteTools(caller)]) {
     ctx.effect(() => ctx.tools.register(defineTool(tool as never)))
   }
+  // 随包分发的两个技能在插件加载时注册，装完插件技能列表里就有，不必再手工同步。
+  ctx.effect(() => registerSkills(ctx))
   // 常驻进程随插件生命周期回收；CLI 回退没有 close，可选。
   ctx.effect(() => () => caller.close?.())
 }

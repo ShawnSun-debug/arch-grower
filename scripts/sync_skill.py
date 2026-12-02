@@ -13,6 +13,8 @@ single source of truth for "what a skill install contains":
 
 Default targets are ~/.dsh/skills/arch-grower and ~/.dsh/skills/setup-arch-grower
 (when target_dir is given, the setup skill goes to its sibling directory).
+`plugin/scripts/sync-skills.mjs` reuses this script at packaging time to generate
+`plugin/skills/`, so installing the npm plugin also brings both skills.
 Only known files are overwritten; skill-only files are never deleted — except
 the stale scripts/dashboard_template.html (moved into arch_engine/) and
 __pycache__ litter. A .sync-manifest.json records the repo commit, date and
@@ -152,8 +154,9 @@ def main() -> None:
         targets = {name: skills_root / name for name, _ in SKILLS}
 
     for name, target in targets.items():
-        if target.resolve() == REPO.resolve() or REPO in target.resolve().parents:
-            raise SystemExit("拒绝：目标目录就是仓库本身或其子目录，会自覆盖。")
+        resolved = target.resolve()
+        if resolved == REPO.resolve() or resolved in REPO.resolve().parents:
+            raise SystemExit("拒绝：目标目录不能是仓库本身或其上级目录，会自覆盖。")
         target.mkdir(parents=True, exist_ok=True)
 
     version = _engine_version()

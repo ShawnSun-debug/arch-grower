@@ -1,0 +1,23 @@
+// 打包前把仓库里的两个技能生成到 plugin/skills/（随 npm 包分发）。
+// 清单与自校验都在 scripts/sync_skill.py，这里只负责挑一个能用的 python 解释器。
+import { spawnSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+const repo = fileURLToPath(new URL('../../', import.meta.url))
+const script = fileURLToPath(new URL('../../scripts/sync_skill.py', import.meta.url))
+const target = fileURLToPath(new URL('../skills/arch-grower/', import.meta.url))
+
+// sync_skill.py 要求目标目录已存在；生成目录是构建产物，先建好再让它填。
+mkdirSync(target, { recursive: true })
+
+const interpreters = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python']
+for (const bin of interpreters) {
+  const probe = spawnSync(bin, ['--version'], { encoding: 'utf8' })
+  if (probe.status !== 0) continue
+  const run = spawnSync(bin, [script, target], { cwd: repo, stdio: 'inherit' })
+  if (run.status !== 0) process.exit(run.status ?? 1)
+  process.exit(0)
+}
+console.error('找不到可用的 python 解释器：打包需要它生成 plugin/skills/（装 python3 后重试）。')
+process.exit(1)
