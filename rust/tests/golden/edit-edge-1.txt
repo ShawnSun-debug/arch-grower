@@ -1,0 +1,49 @@
+已更新连线 'entry_input -> core_transform' 的契约，快照 arch-step-02。
+
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+并发上传与断点续传
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 2,
+  "focus_node": {
+    "id": "entry_input",
+    "label": "? 触发与输入边界",
+    "status": "hole",
+    "type": "port",
+    "spec": "待定义系统如何接收初始触发或输入数据",
+    "impl": "planned"
+  },
+  "upstream_edges": [],
+  "downstream_edges": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "JSON schema v1"
+    }
+  ],
+  "neighbors": [
+    {
+      "id": "core_transform",
+      "label": "? 核心处理黑盒",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义核心业务变换逻辑",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": []
+}
+=== 相关记录（作用域：core_transform, entry_input）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. entry_input「? 触发与输入边界」（未决词：待定、待定义）
+  2. core_transform「? 核心处理黑盒」（未决词：待定、待定义）
+  3. final_output「? 最终输出与动作」（未决词：待定、待定义）
+建议先讨论 'entry_input'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。

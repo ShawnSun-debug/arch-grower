@@ -1524,3 +1524,462 @@ pub fn open_list(project: &Project, all: bool) -> Result<String, String> {
     }
     Ok(out)
 }
+
+// ---------- 结构编辑：set-edge-contract / set-node-state ----------
+
+fn link_kind(edge: &Value) -> String {
+    edge.get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("primary")
+        .to_string()
+}
+
+fn set_link_kind(edge: &mut Value, kind: &str) {
+    if let Some(obj) = edge.as_object_mut() {
+        if kind == "primary" {
+            obj.remove("kind");
+        } else {
+            obj.insert("kind".into(), Value::String(kind.into()));
+        }
+    }
+}
+
+fn find_link_indices(edges: &[Value], u: &str, v: &str) -> Vec<usize> {
+    let direct: Vec<usize> = edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.get("from").and_then(Value::as_str) == Some(u)
+                && e.get("to").and_then(Value::as_str) == Some(v)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if !direct.is_empty() {
+        return direct;
+    }
+    edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            e.get("from").and_then(Value::as_str) == Some(v)
+                && e.get("to").and_then(Value::as_str) == Some(u)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+pub struct SetEdgeContractArgs {
+    pub from: String,
+    pub to: String,
+    pub contract: String,
+    pub kind: Option<String>,
+}
+
+pub fn set_edge_contract(project: &Project, args: &SetEdgeContractArgs) -> Result<String, String> {
+    let mut graph = project.graph.clone();
+    let label = format!("{} -> {}", args.from, args.to);
+    let mut edges = graph
+        .get("edges")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let matches = find_link_indices(&edges, &args.from, &args.to);
+    if matches.len() != 1 {
+        return Err(format!(
+            "需要唯一的连线 '{label}'，找到 {} 条。",
+            matches.len()
+        ));
+    }
+    let idx = matches[0];
+    let edge = edges[idx].clone();
+    let new_kind = match &args.kind {
+        Some(k) if !k.is_empty() => {
+            if !["primary", "feedback", "bidirectional"].contains(&k.as_str()) {
+                return Err(format!(
+                    "kind 只能是 primary / feedback / bidirectional，收到：{k}"
+                ));
+            }
+            k.clone()
+        }
+        _ => link_kind(&edge),
+    };
+    if new_kind == "feedback"
+        && !project
+            .config
+            .get("allow_feedback")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    {
+        return Err(
+            "当前项目 preset 禁止回流边 (allow_feedback=false)。请先通过 arch config --allow-feedback true 放开。"
+                .into(),
+        );
+    }
+    let members_match = args.kind.as_deref().map(|k| k.is_empty()).unwrap_or(true)
+        || edge
+            .get("members")
+            .and_then(Value::as_array)
+            .map(|ms| {
+                ms.iter().all(|m| {
+                    args.kind.as_deref().map(|k| k.is_empty()).unwrap_or(true)
+                        || link_kind(m) == new_kind
+                })
+            })
+            .unwrap_or(true);
+    if edge.get("contract").and_then(Value::as_str) == Some(args.contract.as_str())
+        && link_kind(&edge) == new_kind
+        && members_match
+    {
+        return Ok(format!("连线 '{label}' 已使用该契约。"));
+    }
+
+    let mut updated = edge.clone();
+    if let Some(obj) = updated.as_object_mut() {
+        obj.insert("contract".into(), Value::String(args.contract.clone()));
+    }
+    if let Some(k) = &args.kind {
+        if !k.is_empty() {
+            set_link_kind(&mut updated, &new_kind);
+        }
+    }
+    // 显式改成 bidirectional 时，把同一对节点间的其他连线并入（保留为 members）。
+    if new_kind == "bidirectional" {
+        edges[idx] = updated;
+        edges = merge_bidirectional_pairs(edges);
+    } else {
+        edges[idx] = updated;
+    }
+    if let Some(obj) = graph.as_object_mut() {
+        obj.insert("edges".into(), Value::Array(edges));
+    }
+    let tag = bump_and_commit(
+        &project.dir,
+        graph,
+        &project.config,
+        &format!("set-edge-contract {label}"),
+    )?;
+    let reloaded = Project::load(&project.dir)?;
+    Ok(format!(
+        "已更新连线 '{label}' 的契约，快照 {tag}。\n\n{}",
+        focus::focus(&reloaded, Some(&args.from))
+    ))
+}
+
+fn find_node_any<'a>(nodes: &'a [Value], id: &str) -> Option<&'a Value> {
+    for node in nodes {
+        if node.get("id").and_then(Value::as_str) == Some(id) {
+            return Some(node);
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            if let Some(found) = find_node_any(children, id) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn find_node_any_mut<'a>(nodes: &'a mut [Value], id: &str) -> Option<&'a mut Value> {
+    for node in nodes.iter_mut() {
+        if node.get("id").and_then(Value::as_str) == Some(id) {
+            return Some(node);
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            if let Some(found) = find_node_any_mut(children, id) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+const IMPL_TEXT: [(&str, &str); 3] = [
+    ("planned", "未实现"),
+    ("building", "实现中"),
+    ("built", "已实现"),
+];
+const VERIFY_TEXT: [(&str, &str); 4] = [
+    ("none", "未验证"),
+    ("unit", "单测"),
+    ("api", "接口实测"),
+    ("device", "真机实测"),
+];
+
+fn node_files(node: &Value) -> Vec<String> {
+    match node.get("file_path") {
+        Some(Value::String(s)) if !s.is_empty() => vec![s.clone()],
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn node_refs(node: &Value) -> Vec<String> {
+    node.get("refs")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn node_impl(node: &Value) -> String {
+    let impl_ = node.get("impl").and_then(Value::as_str).unwrap_or("");
+    if ["planned", "building", "built"].contains(&impl_) {
+        impl_.to_string()
+    } else if node.get("last_tag").and_then(Value::as_str).is_some() {
+        "built".to_string()
+    } else {
+        "planned".to_string()
+    }
+}
+
+fn node_verify(node: &Value) -> (String, String) {
+    match node.get("verify") {
+        Some(Value::String(s)) if ["none", "unit", "api", "device"].contains(&s.as_str()) => {
+            (s.clone(), String::new())
+        }
+        Some(Value::Object(m)) => {
+            let level = m.get("level").and_then(Value::as_str).unwrap_or("none");
+            let level = if ["none", "unit", "api", "device"].contains(&level) {
+                level.to_string()
+            } else {
+                "none".to_string()
+            };
+            let date = m.get("date").and_then(Value::as_str).unwrap_or("").to_string();
+            (level, date)
+        }
+        _ => ("none".to_string(), String::new()),
+    }
+}
+
+fn node_state_tuple(node: &Value) -> (String, String, String, Vec<String>, Vec<String>) {
+    let (level, date) = node_verify(node);
+    (
+        node_impl(node),
+        level,
+        date,
+        node_refs(node),
+        node_files(node),
+    )
+}
+
+fn state_text(node: &Value) -> String {
+    let (impl_, level, date) = {
+        let (level, date) = node_verify(node);
+        (node_impl(node), level, date)
+    };
+    let impl_text_ = IMPL_TEXT
+        .iter()
+        .find(|(k, _)| *k == impl_)
+        .map(|(_, v)| *v)
+        .unwrap_or("未实现");
+    let mut verify_text_ = VERIFY_TEXT
+        .iter()
+        .find(|(k, _)| *k == level)
+        .map(|(_, v)| *v)
+        .unwrap_or("未验证")
+        .to_string();
+    if !date.is_empty() {
+        verify_text_ = format!("{verify_text_} {date}");
+    }
+    format!("{impl_text_} · {verify_text_}")
+}
+
+pub struct SetNodeStateArgs {
+    pub node: String,
+    pub impl_: Option<String>,
+    pub verify: Option<String>,
+    pub verify_date: Option<String>,
+    pub refs: Option<Vec<String>>,
+    pub add_refs: Vec<String>,
+    pub drop_refs: Vec<String>,
+    pub file_paths: Option<Vec<String>>,
+}
+
+pub fn set_node_state(project: &Project, args: &SetNodeStateArgs) -> Result<String, String> {
+    let mut graph = project.graph.clone();
+    let nodes = graph
+        .get_mut("nodes")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "graph.nodes 缺失。".to_string())?;
+    let node = find_node_any_mut(nodes, &args.node)
+        .ok_or_else(|| format!("节点 '{}' 不存在。", args.node))?;
+    if node.get("status").and_then(Value::as_str) == Some("super_node") {
+        return Err(format!(
+            "'{}' 是折叠模块，它的进度由子节点汇总。请对其中的子节点调用 set-node-state。",
+            args.node
+        ));
+    }
+    if let Some(impl_) = &args.impl_ {
+        if !["planned", "building", "built"].contains(&impl_.as_str()) {
+            return Err(format!(
+                "impl 只能是 planned / building / built，收到：{impl_}"
+            ));
+        }
+    }
+    if let Some(verify) = &args.verify {
+        if !["none", "unit", "api", "device"].contains(&verify.as_str()) {
+            return Err(format!(
+                "verify 只能是 none / unit / api / device，收到：{verify}"
+            ));
+        }
+    }
+    if let Some(date) = &args.verify_date {
+        let ok = date.len() == 10
+            && date.as_bytes()[4] == b'-'
+            && date.as_bytes()[7] == b'-'
+            && date.chars().enumerate().all(|(i, c)| {
+                (i == 4 || i == 7) || c.is_ascii_digit()
+            });
+        if !ok {
+            return Err(format!("verify_date 需为 YYYY-MM-DD，收到：{date}"));
+        }
+    }
+    let before = node_state_tuple(node);
+    if let Some(impl_) = &args.impl_ {
+        if let Some(obj) = node.as_object_mut() {
+            obj.insert("impl".into(), Value::String(impl_.clone()));
+        }
+    }
+    if args.verify.is_some() || args.verify_date.is_some() {
+        let (old_level, _) = node_verify(node);
+        let level = args
+            .verify
+            .clone()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(old_level);
+        if level == "none" && args.verify_date.is_some() {
+            return Err("验证程度为 none 时不能设置验证日期，请同时给出 --verify。".into());
+        }
+        let date = if level == "none" {
+            String::new()
+        } else {
+            args.verify_date
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(records::today)
+        };
+        if let Some(obj) = node.as_object_mut() {
+            let mut verify = Map::new();
+            verify.insert("level".into(), Value::String(level));
+            verify.insert("date".into(), Value::String(date));
+            obj.insert("verify".into(), Value::Object(verify));
+        }
+    }
+    if args.refs.is_some() || !args.add_refs.is_empty() || !args.drop_refs.is_empty() {
+        let existing = node_refs(node);
+        let mut next: Vec<String> = args.refs.clone().unwrap_or(existing.clone());
+        next.extend(args.add_refs.iter().cloned());
+        let drop_set: Vec<String> = args.drop_refs.iter().map(|s| s.trim().to_string()).collect();
+        let have: Vec<String> = next.iter().map(|s| s.trim().to_string()).collect();
+        let mut missing: Vec<String> = drop_set
+            .iter()
+            .filter(|d| !have.contains(d))
+            .cloned()
+            .collect();
+        missing.sort();
+        missing.dedup();
+        if !missing.is_empty() {
+            return Err(format!(
+                "要移除的引用不存在：{}。当前引用：{}",
+                missing.join(", "),
+                if existing.is_empty() {
+                    "无".to_string()
+                } else {
+                    existing.join(", ")
+                }
+            ));
+        }
+        let mut dedup: Vec<String> = Vec::new();
+        for r in next {
+            let r = r.trim().to_string();
+            if r.is_empty() || drop_set.contains(&r) || dedup.contains(&r) {
+                continue;
+            }
+            dedup.push(r);
+        }
+        if let Some(obj) = node.as_object_mut() {
+            obj.insert(
+                "refs".into(),
+                Value::Array(dedup.into_iter().map(Value::String).collect()),
+            );
+        }
+    }
+    if let Some(files) = &args.file_paths {
+        let mut uniq: Vec<String> = Vec::new();
+        for f in files {
+            let f = f.trim().to_string();
+            if !f.is_empty() && !uniq.contains(&f) {
+                uniq.push(f);
+            }
+        }
+        let value = if uniq.is_empty() {
+            Value::String(String::new())
+        } else if uniq.len() == 1 {
+            Value::String(uniq[0].clone())
+        } else {
+            Value::Array(uniq.into_iter().map(Value::String).collect())
+        };
+        if let Some(obj) = node.as_object_mut() {
+            obj.insert("file_path".into(), value);
+        }
+    }
+    let node_after = find_node_any(
+        graph
+            .get("nodes")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]),
+        &args.node,
+    )
+    .ok_or_else(|| format!("节点 '{}' 不存在。", args.node))?;
+    let after = node_state_tuple(node_after);
+    let changed = before != after;
+    if !changed {
+        return Ok(format!(
+            "节点 '{}' 的状态没有变化：{}。",
+            args.node,
+            state_text(node_after)
+        ));
+    }
+    let text = state_text(node_after);
+    let (files, refs) = (after.4, after.3);
+    let step = graph.get("step").and_then(Value::as_i64).unwrap_or(0) + 1;
+    if let Some(obj) = graph.as_object_mut() {
+        obj.insert("step".into(), Value::from(step));
+    }
+    let mode = invariants::invariants_mode();
+    invariants::enforce(&graph, &project.config, &mode)?;
+    if let Some(obj) = graph.as_object_mut() {
+        let rev = obj.get("rev").and_then(Value::as_i64).unwrap_or(0);
+        obj.insert("rev".into(), Value::from(rev + 1));
+    }
+    state::write_json_atomic(&project.dir.join("graph.json"), &graph)?;
+    let tag = format!("state-{}-s{step:02}", args.node);
+    shadow::commit(
+        &project.dir,
+        &tag,
+        &format!("set-node-state {}", args.node),
+    )?;
+    let mut lines = vec![format!(
+        "已更新节点 '{}' 的状态，快照 {tag}：{text}",
+        args.node
+    )];
+    if !files.is_empty() {
+        lines.push(format!("实现文件：{}", files.join(", ")));
+    }
+    if !refs.is_empty() {
+        lines.push(format!("引用：{}", refs.join(", ")));
+    }
+    Ok(lines.join("\n"))
+}

@@ -226,6 +226,84 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        Some("set-edge-contract") => {
+            let from = take_option(&mut args, "--from");
+            let to = take_option(&mut args, "--to");
+            let contract = take_option(&mut args, "--contract");
+            let kind = take_option(&mut args, "--kind");
+            match (from, to, contract) {
+                (Some(from), Some(to), Some(contract)) => match open_project(state_dir) {
+                    Ok(project) => match ops::set_edge_contract(
+                        &project,
+                        &ops::SetEdgeContractArgs {
+                            from,
+                            to,
+                            contract,
+                            kind,
+                        },
+                    ) {
+                        Ok(text) => {
+                            println!("{text}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(msg) => {
+                            eprintln!("ERROR: {msg}");
+                            ExitCode::FAILURE
+                        }
+                    },
+                    Err(code) => code,
+                },
+                _ => {
+                    eprintln!("ERROR: 需要 --from、--to、--contract。");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("set-node-state") => {
+            let node = take_option(&mut args, "--node");
+            let impl_ = take_option(&mut args, "--impl");
+            let verify = take_option(&mut args, "--verify");
+            let verify_date = take_option(&mut args, "--verify-date");
+            let refs = take_multi(&mut args, "--ref");
+            let add_refs = take_multi(&mut args, "--add-ref");
+            let drop_refs = take_multi(&mut args, "--drop-ref");
+            let file_paths = take_multi(&mut args, "--file-path");
+            match node {
+                Some(node) => match open_project(state_dir) {
+                    Ok(project) => match ops::set_node_state(
+                        &project,
+                        &ops::SetNodeStateArgs {
+                            node,
+                            impl_,
+                            verify,
+                            verify_date,
+                            refs: if refs.is_empty() { None } else { Some(refs) },
+                            add_refs,
+                            drop_refs,
+                            file_paths: if file_paths.is_empty() {
+                                None
+                            } else {
+                                Some(file_paths)
+                            },
+                        },
+                    ) {
+                        Ok(text) => {
+                            println!("{text}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(msg) => {
+                            eprintln!("ERROR: {msg}");
+                            ExitCode::FAILURE
+                        }
+                    },
+                    Err(code) => code,
+                },
+                None => {
+                    eprintln!("ERROR: 需要 --node。");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("open") => {
             let sub = args.get(1).cloned().unwrap_or_default();
             match sub.as_str() {
