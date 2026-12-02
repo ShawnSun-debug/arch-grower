@@ -1,0 +1,49 @@
+已添加节点 'cache_layer' (hole)。
+
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+并发上传与断点续传
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 2,
+  "focus_node": {
+    "id": "cache_layer",
+    "label": "缓存层",
+    "status": "hole",
+    "type": "port",
+    "spec": "缓存热点数据，命中直接返回。",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "core_transform",
+      "to": "cache_layer",
+      "contract": "TBD"
+    }
+  ],
+  "downstream_edges": [],
+  "neighbors": [
+    {
+      "id": "core_transform",
+      "label": "? 核心处理黑盒",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义核心业务变换逻辑",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": []
+}
+=== 相关记录（作用域：cache_layer, core_transform）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. entry_input「? 触发与输入边界」（未决词：待定、待定义）
+  2. cache_layer「缓存层」
+  3. core_transform「? 核心处理黑盒」（未决词：待定、待定义）
+建议先讨论 'entry_input'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。

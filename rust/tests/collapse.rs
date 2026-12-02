@@ -46,8 +46,12 @@ fn collapse_matches_python_bytes_and_output() {
         label: Some("核心变换".into()),
         spec: Some("把输入转成输出，失败重试两次。".into()),
         file_path: Some("src/core.py".into()),
+        in_contract: None,
+        out_contract: None,
+        node_type: "port".into(),
         stage: None,
         role: None,
+        scope: String::new(),
     };
     let out = ops::collapse(&dst, &args).expect("collapse 应成功");
 

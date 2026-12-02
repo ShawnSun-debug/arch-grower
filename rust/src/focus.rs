@@ -75,7 +75,7 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
     if candidates.is_empty() {
         out.push("  （暂无待定节点，可 add-node --status fog 记录储备想法）".to_string());
     } else {
-        for (i, c) in candidates.iter().enumerate() {
+        for (i, c) in candidates.iter().take(3).enumerate() {
             let mut bits: Vec<String> = Vec::new();
             if !c.reachable {
                 bits.push("与焦点不连通".to_string());
@@ -86,7 +86,7 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
                 bits.push(format!("未决词：{}", c.marks.join("、")));
             }
             if c.blocking > 0 {
-                bits.push(format!("阻塞待办：{} 条", c.blocking));
+                bits.push(format!("{} 条卡开发的待办未结", c.blocking));
             }
             if bits.is_empty() {
                 out.push(format!("  {}. {}「{}」", i + 1, c.id, c.label));

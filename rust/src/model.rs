@@ -119,6 +119,10 @@ impl Project {
         self.config_value(key).as_i64().unwrap_or(0)
     }
 
+    pub fn config_i64_or(&self, key: &str, default: i64) -> i64 {
+        self.config_value(key).as_i64().unwrap_or(default)
+    }
+
     /// 布尔配置项；缺省时用 Python 的 `cfg.get(key, default)` 语义。
     pub fn config_bool(&self, key: &str, default: bool) -> bool {
         match self.config.get(key) {

@@ -60,13 +60,36 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("add-node") => {
+            let args = ops::AddNodeArgs {
+                id: take_option(&mut args, "--node").unwrap_or_default(),
+                label: take_option(&mut args, "--label").unwrap_or_default(),
+                spec: take_option(&mut args, "--spec").unwrap_or_default(),
+                status: take_option(&mut args, "--status").unwrap_or_else(|| "hole".into()),
+                node_type: take_option(&mut args, "--type").unwrap_or_else(|| "port".into()),
+                stage: take_option(&mut args, "--stage").unwrap_or_default(),
+                after: take_option(&mut args, "--after").unwrap_or_default(),
+                before: take_option(&mut args, "--before").unwrap_or_default(),
+                contract: take_option(&mut args, "--contract").unwrap_or_else(|| "TBD".into()),
+                role: take_option(&mut args, "--role").unwrap_or_default(),
+                edge_kind: take_option(&mut args, "--kind").unwrap_or_default(),
+                scope: take_option(&mut args, "--in").unwrap_or_default(),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match ops::add_node(&project.dir, &args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("connect") => {
             let args = ops::ConnectArgs {
                 from: take_option(&mut args, "--from").unwrap_or_default(),
                 to: take_option(&mut args, "--to").unwrap_or_default(),
                 contract: take_option(&mut args, "--contract").unwrap_or_else(|| "TBD".into()),
                 kind: take_option(&mut args, "--kind").unwrap_or_else(|| "primary".into()),
-                scope: take_option(&mut args, "--scope").unwrap_or_default(),
+                scope: take_option(&mut args, "--in").unwrap_or_default(),
             };
             match open_project(state_dir) {
                 Ok(project) => match ops::connect(&project.dir, &args) {
@@ -80,7 +103,7 @@ fn main() -> ExitCode {
             let args = ops::DisconnectArgs {
                 from: take_option(&mut args, "--from").unwrap_or_default(),
                 to: take_option(&mut args, "--to").unwrap_or_default(),
-                scope: take_option(&mut args, "--scope").unwrap_or_default(),
+                scope: take_option(&mut args, "--in").unwrap_or_default(),
             };
             match open_project(state_dir) {
                 Ok(project) => match ops::disconnect(&project.dir, &args) {
@@ -95,9 +118,13 @@ fn main() -> ExitCode {
             let label = take_option(&mut args, "--label");
             let spec = take_option(&mut args, "--spec");
             let file_path = take_option(&mut args, "--file-path");
+            let in_contract = take_option(&mut args, "--in-contract");
+            let out_contract = take_option(&mut args, "--out-contract");
+            let node_type = take_option(&mut args, "--type").unwrap_or_else(|| "port".into());
+            let scope = take_option(&mut args, "--in").unwrap_or_default();
             let stage = take_option(&mut args, "--stage");
             let role = take_option(&mut args, "--role");
-            let args = ops::CollapseArgs { node, label, spec, file_path, stage, role };
+            let args = ops::CollapseArgs { node, label, spec, file_path, in_contract, out_contract, node_type, stage, role, scope };
             match open_project(state_dir) {
                 Ok(project) => match ops::collapse(&project.dir, &args) {
                     Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
