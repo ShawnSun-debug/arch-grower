@@ -1,6 +1,6 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, focus, model::Project, ops, state, views};
+use arch_grower::{dashboard, focus, lifecycle, model::Project, ops, state, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -52,6 +52,30 @@ fn take_multi(args: &mut Vec<String>, name: &str) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+fn lifecycle_branch<F>(
+    state_dir: Option<String>,
+    args: &mut Vec<String>,
+    _name: &str,
+    run: F,
+) -> ExitCode
+where
+    F: FnOnce(&Project, &mut Vec<String>) -> Result<String, String>,
+{
+    match open_project(state_dir) {
+        Ok(project) => match run(&project, args) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(msg) => {
+                eprintln!("ERROR: {msg}");
+                ExitCode::FAILURE
+            }
+        },
+        Err(code) => code,
+    }
 }
 
 fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
@@ -302,6 +326,131 @@ fn main() -> ExitCode {
                     eprintln!("ERROR: 需要 --node。");
                     ExitCode::FAILURE
                 }
+            }
+        }
+        Some("mcp") => match arch_grower::mcp::run_stdio() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(msg) => {
+                eprintln!("ERROR: {msg}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("deactivate") => lifecycle_branch(
+            state_dir,
+            &mut args,
+            "deactivate",
+            |project, args| {
+                let node = take_option(args, "--node").unwrap_or_default();
+                lifecycle::deactivate(
+                    project,
+                    &lifecycle::DeactivateArgs {
+                        node,
+                        reason: take_option(args, "--reason").unwrap_or_default(),
+                        bypass_contract: take_option(args, "--bypass-contract")
+                            .unwrap_or_default(),
+                        scope: take_option(args, "--in").unwrap_or_default(),
+                    },
+                )
+            },
+        ),
+        Some("activate") => lifecycle_branch(state_dir, &mut args, "activate", |project, args| {
+            let node = take_option(args, "--node").unwrap_or_default();
+            lifecycle::activate(
+                project,
+                &lifecycle::ActivateArgs {
+                    node,
+                    after: take_option(args, "--after").unwrap_or_default(),
+                    before: take_option(args, "--before").unwrap_or_default(),
+                    contract: take_option(args, "--contract").unwrap_or_else(|| "TBD".into()),
+                    edge_kind: take_option(args, "--kind").unwrap_or_default(),
+                    scope: take_option(args, "--in").unwrap_or_default(),
+                },
+            )
+        }),
+        Some("commit-node") => lifecycle_branch(
+            state_dir,
+            &mut args,
+            "commit-node",
+            |project, args| {
+                let node = take_option(args, "--node").unwrap_or_default();
+                lifecycle::commit_node(
+                    project,
+                    &lifecycle::CommitNodeArgs {
+                        node,
+                        files: take_multi(args, "--file-path"),
+                        scope: take_option(args, "--in").unwrap_or_default(),
+                    },
+                )
+            },
+        ),
+        Some("sync-manual") => lifecycle_branch(
+            state_dir,
+            &mut args,
+            "sync-manual",
+            |project, args| {
+                let node = take_option(args, "--node").unwrap_or_default();
+                lifecycle::sync_manual(
+                    project,
+                    &lifecycle::SyncManualArgs {
+                        node,
+                        summary: take_option(args, "--summary").unwrap_or_default(),
+                        scope: take_option(args, "--in").unwrap_or_default(),
+                    },
+                )
+            },
+        ),
+        Some("reset-node") => lifecycle_branch(
+            state_dir,
+            &mut args,
+            "reset-node",
+            |project, args| {
+                let node = take_option(args, "--node").unwrap_or_default();
+                lifecycle::reset_node(
+                    project,
+                    &lifecycle::ResetNodeArgs {
+                        node,
+                        reason: take_option(args, "--reason").unwrap_or_default(),
+                        scope: take_option(args, "--in").unwrap_or_default(),
+                    },
+                )
+            },
+        ),
+        Some("apply-receipt") => {
+            let force = take_flag(&mut args, "--force");
+            let path = args.iter().find(|a| !a.starts_with("--")).cloned();
+            match (path, open_project(state_dir)) {
+                (Some(path), Ok(project)) => {
+                    let payload = match std::fs::read_to_string(&path)
+                        .map_err(|e| format!("读回执 {path} 失败：{e}"))
+                        .and_then(|text| {
+                            serde_json::from_str::<serde_json::Value>(&text)
+                                .map_err(|e| format!("回执 {path} 不是合法 JSON：{e}"))
+                        }) {
+                        Ok(v) => v,
+                        Err(msg) => {
+                            eprintln!("ERROR: {msg}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    match lifecycle::apply_receipt(
+                        &project,
+                        &lifecycle::ReceiptArgs { payload, force },
+                    ) {
+                        Ok(text) => {
+                            println!("{text}");
+                            ExitCode::SUCCESS
+                        }
+                        Err(msg) => {
+                            eprintln!("ERROR: {msg}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                (None, _) => {
+                    eprintln!("ERROR: 需要回执 JSON 文件路径。");
+                    ExitCode::FAILURE
+                }
+                (_, Err(code)) => code,
             }
         }
         Some("open") => {

@@ -1,0 +1,56 @@
+节点 'core_transform' 已经在迷雾区 (fog) 中。
+
+=== 北极星锚点与硬约束 ===
+
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 4,
+  "focus_node": {
+    "id": "final_output",
+    "label": "? 待替换: ? 最终输出与动作",
+    "status": "hole",
+    "type": "port",
+    "spec": "待定义系统的最终交付形态或副作用",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "entry_input",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ],
+  "downstream_edges": [],
+  "neighbors": [
+    {
+      "id": "entry_input",
+      "label": "分片上传器",
+      "status": "solid",
+      "type": "port",
+      "spec": "把文件切成多块同时下载，断了能接着下。分片大小自适应，失败重试三次。客户端与服务端各存一份进度。",
+      "file_path": "src/upload.py",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": [
+    {
+      "id": "core_transform",
+      "label": "? 核心处理黑盒"
+    }
+  ]
+}
+=== 相关记录（作用域：entry_input, final_output）===
+事实：
+- [GT-01] 4G 弱网实测：8MB 分片重传 12s 完成 -> 架构约束：单分片不得超过 8MB，否则重传成本过高（作用域 entry_input；来源 docs/bench/weak-net.md）
+墓志（已废弃方案）：
+- ❌ [节点 final_output / ? 最终输出与动作] 废弃原因：先做单文件续传，多文件并发下一版再考虑
+待办项：
+- [OI-01] 服务端是否需要保存每个分片的校验和？（entry_input · 待决策 · 用户处理 · 卡开发）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. final_output「? 待替换: ? 最终输出与动作」（未决词：待定、待定义）
+建议先讨论 'final_output'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。

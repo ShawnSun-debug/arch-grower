@@ -1,0 +1,86 @@
+已将节点 'core_hub' 移入战争迷雾区 (fog)。
+不适合自动缝合旁路（它是星形中枢，缝合会把外围节点两两连成网状；它有 2 条双向连线，双向边无法自动缝合），已在原位置留下空白节点 'core_hub_slot' 占位，原有连线全部转到它身上。
+JIT 指令：与用户一起重新设计这个位置，确定后对 'core_hub_slot' 执行 collapse。
+
+=== 北极星锚点与硬约束 ===
+
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前作用域: root [topology: star · depth 0/3 · preset: platform] ===
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 2,
+  "focus_node": {
+    "id": "core_hub_slot",
+    "label": "? 待定：核心调度与事件中枢",
+    "status": "hole",
+    "type": "port",
+    "spec": "占位：原方案 'core_hub' 已移入储备区，此位置待重新设计。原职责：待定义中心中枢的通信协议、状态边界与事件分发规则",
+    "role": "hub",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "core_hub_slot",
+      "to": "spoke_a",
+      "contract": "TBD",
+      "kind": "bidirectional"
+    },
+    {
+      "from": "core_hub_slot",
+      "to": "spoke_b",
+      "contract": "TBD",
+      "kind": "bidirectional"
+    }
+  ],
+  "downstream_edges": [
+    {
+      "from": "core_hub_slot",
+      "to": "spoke_a",
+      "contract": "TBD",
+      "kind": "bidirectional"
+    },
+    {
+      "from": "core_hub_slot",
+      "to": "spoke_b",
+      "contract": "TBD",
+      "kind": "bidirectional"
+    }
+  ],
+  "neighbors": [
+    {
+      "id": "spoke_a",
+      "label": "? 外围通道 / 模块 A",
+      "status": "hole",
+      "type": "port",
+      "role": "spoke",
+      "spec": "待定义接入中枢的第一个核心能力或交互通道",
+      "impl": "planned"
+    },
+    {
+      "id": "spoke_b",
+      "label": "? 外围通道 / 模块 B",
+      "status": "hole",
+      "type": "port",
+      "role": "spoke",
+      "spec": "待定义接入中枢的第二个核心能力或执行模块",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": [
+    {
+      "id": "core_hub",
+      "label": "? 核心调度与事件中枢"
+    }
+  ]
+}
+=== 相关记录（作用域：core_hub_slot, spoke_a, spoke_b）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. core_hub_slot「? 待定：核心调度与事件中枢」（未决词：待定、待定义）
+  2. spoke_a「? 外围通道 / 模块 A」（未决词：待定、待定义）
+  3. spoke_b「? 外围通道 / 模块 B」（未决词：待定、待定义）
+建议先讨论 'core_hub_slot'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。

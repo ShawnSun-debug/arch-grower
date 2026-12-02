@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "settings": {
+    "global_fact_char_limit": 4000
+  },
+  "rendered": {
+    "ground_truth.md": "sha256:86fef4815453c10b2d007054719a9519f89a0031cba780e6f681e7f3c2811ad0",
+    "graveyard.md": "sha256:5f5ebbe22015588a9060e4e4699b73c028d5df02bd294d938a2b96ca4f9ec7c9",
+    "open_items.md": "sha256:4069fd69eb2e8dcc1c919320096d33c6a5db7f573b8f09b5ffe06cc33127df71"
+  },
+  "facts": [],
+  "graveyard": [],
+  "open_items": [],
+  "legacy": []
+}

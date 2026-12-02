@@ -21,6 +21,8 @@ export interface Config {
   projectDir?: string
   /** Python 解释器，默认 `python`。 */
   python?: string
+  /** Rust 引擎二进制路径；留空时依次找 ARCH_GROWER_BIN、<stateDir>/scripts/arch-grower[.exe]。 */
+  engineBinary?: string
 }
 
 export interface RunResult {
@@ -66,19 +68,43 @@ export function resolveProjectDir(explicit?: string, env: string | undefined = p
   return candidate
 }
 
+/** 定位 Rust 引擎二进制：显式配置 → ARCH_GROWER_BIN → 状态目录内。 */
+export function engineBinary(stateDir: string, explicit: string | null = null): string | null {
+  const candidates = [
+    explicit,
+    process.env.ARCH_GROWER_BIN?.trim(),
+    join(stateDir, 'scripts', process.platform === 'win32' ? 'arch-grower.exe' : 'arch-grower'),
+  ]
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
+
 /** CLI 回退执行器：老项目没有 arch_mcp.py 时仍然可用。 */
-export function makeRunner(projectDir: string, python: string, stateDir: string = join(projectDir, '.arch')): Runner {
+export function makeRunner(
+  projectDir: string,
+  python: string,
+  stateDir: string = join(projectDir, '.arch'),
+  binary: string | null = null,
+): Runner {
   const script = join(stateDir, 'scripts', 'arch_cli.py')
+  const engine = binary || engineBinary(stateDir)
   return async (args: string[]) => {
-    if (!existsSync(script)) {
+    if (!engine && !existsSync(script)) {
       throw new Error(
         `${projectDir} 里没有可用的 arch-grower 状态目录（找过 ${stateDir}）。` +
           '先跑 /setup-arch-grower 初始化，或把插件配置的 projectDir 指到已配置的项目。',
       )
     }
     const { spawn } = await import('node:child_process')
+    const command = engine ?? python
+    const commandArgs = engine ? args : [script, ...args]
+    const env = engine ? { ...process.env, ARCH_STATE_DIR: stateDir } : process.env
     return new Promise<RunResult>((resolve, reject) => {
-      const child = spawn(python, [script, ...args], { cwd: projectDir })
+      const child = spawn(command, commandArgs, { cwd: projectDir, env })
       let stdout = ''
       let stderr = ''
       child.stdout?.setEncoding('utf8')
@@ -89,7 +115,7 @@ export function makeRunner(projectDir: string, python: string, stateDir: string 
       child.stderr?.on('data', (chunk: string) => {
         stderr += chunk
       })
-      child.on('error', (error) => reject(new Error(`无法运行 ${python}：${error.message}`)))
+      child.on('error', (error) => reject(new Error(`无法运行 ${command}：${error.message}`)))
       child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }))
     })
   }
@@ -203,8 +229,16 @@ export function createCliCaller(run: Runner): ArchCaller {
 }
 
 /** 常驻 MCP 调用器：进程复用，单次调用约 1–2ms。 */
-export function createMcpCaller(projectDir: string, python: string, stateDir: string = join(projectDir, '.arch')): ArchCaller {
-  const session = new McpSession(projectDir, python, join(stateDir, 'scripts', 'arch_mcp.py'))
+export function createMcpCaller(
+  projectDir: string,
+  python: string,
+  stateDir: string = join(projectDir, '.arch'),
+  binary: string | null = null,
+): ArchCaller {
+  const launch = binary
+    ? { command: binary, args: ['mcp'], env: { ARCH_STATE_DIR: stateDir } }
+    : null
+  const session = new McpSession(projectDir, python, join(stateDir, 'scripts', 'arch_mcp.py'), undefined, launch)
   return {
     call: (tool, args) => session.call(tool, args),
     close: () => session.close(),
@@ -247,12 +281,16 @@ export function resolveStateDir(projectDir: string): string {
 }
 
 /** 优先常驻 MCP；缺服务端脚本时回退到 CLI，保证老项目可用。 */
-export function createCaller(projectDir: string, python: string): ArchCaller {
+export function createCaller(projectDir: string, python: string, binary: string | null = null): ArchCaller {
   const stateDir = resolveStateDir(projectDir)
+  const bin = binary || engineBinary(stateDir)
+  if (bin) {
+    return createMcpCaller(projectDir, python, stateDir, bin)
+  }
   if (existsSync(join(stateDir, 'scripts', 'arch_mcp.py'))) {
     return createMcpCaller(projectDir, python, stateDir)
   }
-  return createCliCaller(makeRunner(projectDir, python, stateDir))
+  return createCliCaller(makeRunner(projectDir, python, stateDir, bin))
 }
 
 /** 为兼容既有调用保留：只跑 status。 */
@@ -350,7 +388,7 @@ export function createWriteTools(caller: ArchCaller): ToolSpec[] {
 export function apply(ctx: Context, config: Config = {}): void {
   const projectDir = resolveProjectDir(config.projectDir)
   const python = config.python?.trim() || 'python'
-  const caller = createCaller(projectDir, python)
+  const caller = createCaller(projectDir, python, config.engineBinary?.trim() || null)
 
   for (const tool of [...createReadTools(caller), ...createWriteTools(caller)]) {
     ctx.effect(() => ctx.tools.register(defineTool(tool as never)))

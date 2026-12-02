@@ -1,0 +1,4 @@
+已更新节点 'core_transform' 的状态，快照 state-core_transform-s04：已实现 · 单测 2026-12-02
+实现文件：rust\src\lib.rs
+引用：test:rust\src\lib.rs::lifecycle
+备注：补了冒烟测试

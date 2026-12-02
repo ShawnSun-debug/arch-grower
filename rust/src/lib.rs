@@ -14,3 +14,11 @@ pub mod serve;
 pub mod shadow;
 pub mod state;
 pub mod views;
+
+pub mod mcp;
+
+pub mod records_ops;
+
+pub mod lifecycle;
+
+pub mod subsystem;

@@ -1,0 +1,57 @@
+{
+  "step": 4,
+  "topology": "pipeline",
+  "nodes": [
+    {
+      "id": "entry_input",
+      "label": "分片上传器",
+      "status": "solid",
+      "type": "port",
+      "spec": "把文件切成多块同时下载，断了能接着下。分片大小自适应，失败重试三次。客户端与服务端各存一份进度。",
+      "file_path": "src/upload.py",
+      "last_tag": ""
+    },
+    {
+      "id": "core_transform",
+      "label": "? 待替换: ? 核心处理黑盒",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义核心业务变换逻辑",
+      "file_path": "",
+      "last_tag": "",
+      "impl": "planned",
+      "verify": {
+        "level": "none",
+        "date": ""
+      }
+    },
+    {
+      "id": "final_output",
+      "label": "? 待替换: ? 最终输出与动作",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义系统的最终交付形态或副作用",
+      "file_path": "",
+      "last_tag": "",
+      "impl": "planned",
+      "verify": {
+        "level": "none",
+        "date": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "TBD"
+    },
+    {
+      "from": "core_transform",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ],
+  "version": 1,
+  "rev": 4
+}

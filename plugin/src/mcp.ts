@@ -32,6 +32,8 @@ export class McpSession {
     private readonly python: string,
     private readonly scriptPath: string,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
+    /** 优先走 Rust 二进制时的启动方式。 */
+    private readonly launch: { command: string; args: string[]; env?: Record<string, string> } | null = null,
   ) {}
 
   /** 当前服务端进程号；为 null 表示尚未启动或已退出（测试用来验证进程复用）。 */
@@ -76,9 +78,9 @@ export class McpSession {
 
   private async start(): Promise<void> {
     this.buffer = ''
-    this.child = spawn(this.python, [this.scriptPath], {
+    this.child = spawn(this.launch?.command ?? this.python, this.launch?.args ?? [this.scriptPath], {
       cwd: this.projectDir,
-      env: { ...process.env, ARCH_ROOT: this.projectDir },
+      env: { ...process.env, ARCH_ROOT: this.projectDir, ...(this.launch?.env ?? {}) },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
 

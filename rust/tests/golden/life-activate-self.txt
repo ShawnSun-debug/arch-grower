@@ -1,0 +1,2 @@
+ERROR: 节点 'final_output' 不能接在自己前后（会形成自环）。
+JIT 指令：--after / --before 应指向其他已有节点。

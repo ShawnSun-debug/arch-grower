@@ -45,7 +45,10 @@
   - 完成 `verify` / `graveyard add`：事实沉淀（来源、多作用域、取代链）、被取代事实单列小节、墓志 advanced 模式校验与 `grave-*` 快照；输出与四份落盘文件均与 Python 逐字节一致。
   - 完成 `config`（视图 / mode / preset / max_active_holes / allow_feedback，规范键序重建 + records 上限联动 + `config` 标签）与只读查询 `facts`、`facts --all`、`open list`、`open list --all`。
   - 完成 `init`：pipeline/ring/star 三套骨架、standard/lean/agent/platform 四套预设、SEED/config/records/grounding/state/.gitignore 与影子首快照，五种组合与 Python 逐字节一致（stdout 即焦点视图）。
-  - 待办：`rescope` / `legacy` / `meta` 等记录命令与 `deactivate` / `fold` / `promote` 尚未移植；`doctor`/`fork` 子命令未实现；子系统作用域（`--in`）暂不支持。
+  - 完成 `deactivate` / `activate` / `commit-node` / `reset-node` / `apply-receipt` / `sync-manual`：旁路缝合、焦点重连、回执与墓志写路径；17 个用例、85 个状态文件字节一致（focus 段 5 处差异待修，见下）。
+  - 完成 `config` / `facts` / `open list` 与 `set-edge-contract` / `set-node-state`；新增测试 36→53。
+  - **MCP stdio 服务端**：`arch-grower mcp` 提供 34 个工具的 `tools/list`（schema 由 Python 版 `TOOLS` 直接导出内嵌，逐字段一致）与 `tools/call` 转发；未移植工具返回 `[NOT_PORTED]`。插件已改为优先调用二进制（配置 `engineBinary` → `ARCH_GROWER_BIN` → `<state>/scripts/arch-grower.exe`），找不到再回退 Python 脚本；插件 22 个测试全绿。
+  - 待办：`focus.rs` 的 fog_backlog 作用域、墓志提示行、`compact_node` 字段顺序（修好后把 `tests/lifecycle.rs` 的 `FOCUS_PARITY` 打开）；`patch` 依赖 GraphTx 批量原语，单独任务；`rescope` / `legacy` / `meta` / `fold` / `promote` / `unfold` / `doctor` / `fork` 尚未移植；`mcp` 的未移植工具仍是 `[NOT_PORTED]`。
 - **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
 
 ## 非目标
