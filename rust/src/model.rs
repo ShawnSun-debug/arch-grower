@@ -119,6 +119,15 @@ impl Project {
         self.config_value(key).as_i64().unwrap_or(0)
     }
 
+    /// 布尔配置项；缺省时用 Python 的 `cfg.get(key, default)` 语义。
+    pub fn config_bool(&self, key: &str, default: bool) -> bool {
+        match self.config.get(key) {
+            Some(Value::Bool(b)) => *b,
+            Some(v) if !v.is_null() => v.as_bool().unwrap_or(default),
+            _ => default,
+        }
+    }
+
     pub fn mode(&self) -> String {
         if let Some(m) = self.config.get("mode").and_then(Value::as_str) {
             return m.to_string();

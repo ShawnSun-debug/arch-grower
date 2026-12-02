@@ -76,16 +76,27 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
         out.push("  （暂无待定节点，可 add-node --status fog 记录储备想法）".to_string());
     } else {
         for (i, c) in candidates.iter().enumerate() {
-            let marks = spec_marks(c, project);
-            if marks.is_empty() {
-                out.push(format!("  {}. {}", i + 1, c.id));
+            let mut bits: Vec<String> = Vec::new();
+            if !c.reachable {
+                bits.push("与焦点不连通".to_string());
+            }
+            if c.spec_empty {
+                bits.push("spec 为空".to_string());
+            } else if !c.marks.is_empty() {
+                bits.push(format!("未决词：{}", c.marks.join("、")));
+            }
+            if c.blocking > 0 {
+                bits.push(format!("阻塞待办：{} 条", c.blocking));
+            }
+            if bits.is_empty() {
+                out.push(format!("  {}. {}「{}」", i + 1, c.id, c.label));
             } else {
                 out.push(format!(
-                    "  {}. {}「{}」（未决词：{}）",
+                    "  {}. {}「{}」（{}）",
                     i + 1,
                     c.id,
                     c.label,
-                    marks.join("、")
+                    bits.join("；")
                 ));
             }
         }
@@ -347,9 +358,14 @@ fn related_records(project: &Project, keys: &[String]) -> Vec<String> {
 struct Candidate {
     id: String,
     label: String,
+    reachable: bool,
+    spec_empty: bool,
+    marks: Vec<String>,
+    blocking: usize,
 }
 
-/// 候选：全部待定节点，按与当前焦点的无向距离排序，距离相同按图中出现顺序。
+/// 候选：全部待定节点，按与当前焦点的无向距离排序，距离相同按图中出现顺序；
+/// 推荐的下一个节点（`_next_focus_hole`）稳定地提到第一位。
 fn candidates(project: &Project, focus_id: &str) -> Vec<Candidate> {
     let nodes = project.nodes();
     let adj = adjacency(project);
@@ -366,25 +382,60 @@ fn candidates(project: &Project, focus_id: &str) -> Vec<Candidate> {
             }
         }
     }
-    let mut list: Vec<(usize, String, String)> = nodes
+    let open_items = project.records_array("open_items");
+    let blocking_of = |id: &str| -> usize {
+        open_items
+            .iter()
+            .filter(|o| {
+                o.get("blocking").and_then(Value::as_bool).unwrap_or(false)
+                    && o.get("status").and_then(Value::as_str) != Some("resolved")
+                    && scope_contains(o, id)
+            })
+            .count()
+    };
+    let mut list: Vec<(usize, String, Candidate)> = nodes
         .iter()
         .enumerate()
         .filter(|(_, n)| n.get("status").and_then(Value::as_str) == Some("hole"))
-        .map(|(_i, n)| {
+        .map(|(i, n)| {
             let id = model::node_id(n).to_string();
-            let d = dist.get(&id).copied().unwrap_or(usize::MAX / 2);
+            let d = dist.get(&id).copied();
             let label = n
                 .get("label")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
-            (d, id, label)
+            let spec = n.get("spec").and_then(Value::as_str).unwrap_or("");
+            let candidate = Candidate {
+                reachable: d.is_some(),
+                spec_empty: spec.trim().is_empty(),
+                marks: spec_marks(&label, spec),
+                blocking: blocking_of(&id),
+                id: id.clone(),
+                label,
+            };
+            let _ = i;
+            (d.unwrap_or(usize::MAX / 2), id.clone(), candidate)
         })
         .collect();
-    list.sort();
-    list.into_iter()
-        .map(|(_, id, label)| Candidate { id, label })
-        .collect()
+    list.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let mut out: Vec<Candidate> = list.into_iter().map(|(_, _, c)| c).collect();
+    if let Some(recommended) = dashboard::next_focus_hole(project) {
+        if let Some(pos) = out.iter().position(|c| c.id == recommended) {
+            let item = out.remove(pos);
+            out.insert(0, item);
+        }
+    }
+    out
+}
+
+/// 待办项的作用域是否覆盖该节点（`_scopes_of` 的扁平版）。
+fn scope_contains(item: &Value, id: &str) -> bool {
+    match item.get("scope") {
+        Some(Value::Array(items)) => items.iter().any(|s| s.as_str() == Some(id)),
+        Some(Value::String(s)) => s == id,
+        _ => false,
+    }
 }
 
 fn adjacency(project: &Project) -> HashMap<String, Vec<String>> {
@@ -404,12 +455,8 @@ fn adjacency(project: &Project) -> HashMap<String, Vec<String>> {
 }
 
 /// spec/标题里的未决词；固定顺序，避免输出随字典顺序漂移。
-fn spec_marks(candidate: &Candidate, project: &Project) -> Vec<String> {
-    let spec = node_by_id(project, &candidate.id)
-        .and_then(|n| n.get("spec"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let haystack = format!("{}{}", candidate.label, spec);
+fn spec_marks(label: &str, spec: &str) -> Vec<String> {
+    let haystack = format!("{label}{spec}");
     SPEC_MARKS
         .iter()
         .filter(|m| haystack.contains(**m))

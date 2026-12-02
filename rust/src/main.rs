@@ -31,7 +31,7 @@ fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
     match Project::load(&dir) {
         Ok(p) => Ok(p),
         Err(msg) => {
-            eprintln!("{msg}");
+            eprintln!("ERROR: {msg}");
             Err(ExitCode::FAILURE)
         }
     }
@@ -60,6 +60,36 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("connect") => {
+            let args = ops::ConnectArgs {
+                from: take_option(&mut args, "--from").unwrap_or_default(),
+                to: take_option(&mut args, "--to").unwrap_or_default(),
+                contract: take_option(&mut args, "--contract").unwrap_or_else(|| "TBD".into()),
+                kind: take_option(&mut args, "--kind").unwrap_or_else(|| "primary".into()),
+                scope: take_option(&mut args, "--scope").unwrap_or_default(),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match ops::connect(&project.dir, &args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
+        Some("disconnect") => {
+            let args = ops::DisconnectArgs {
+                from: take_option(&mut args, "--from").unwrap_or_default(),
+                to: take_option(&mut args, "--to").unwrap_or_default(),
+                scope: take_option(&mut args, "--scope").unwrap_or_default(),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match ops::disconnect(&project.dir, &args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("collapse") => {
             let node = take_option(&mut args, "--node").unwrap_or_default();
             let label = take_option(&mut args, "--label");
@@ -71,7 +101,7 @@ fn main() -> ExitCode {
             match open_project(state_dir) {
                 Ok(project) => match ops::collapse(&project.dir, &args) {
                     Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
-                    Err(msg) => { eprintln!("{msg}"); ExitCode::FAILURE }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
                 },
                 Err(code) => code,
             }
@@ -99,7 +129,7 @@ fn main() -> ExitCode {
                         ExitCode::SUCCESS
                     }
                     Err(msg) => {
-                        eprintln!("{msg}");
+                        eprintln!("ERROR: {msg}");
                         ExitCode::FAILURE
                     }
                 },
@@ -121,7 +151,7 @@ fn main() -> ExitCode {
             match arch_grower::serve::run(dir, port) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(msg) => {
-                    eprintln!("{msg}");
+                    eprintln!("ERROR: {msg}");
                     ExitCode::FAILURE
                 }
             }

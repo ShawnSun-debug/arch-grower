@@ -6,6 +6,7 @@
 use crate::model::{self, Project};
 use crate::views;
 use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 
@@ -238,18 +239,133 @@ fn solid_path(project: &Project) -> Option<Vec<String>> {
 }
 
 /// 下一个焦点：按拓扑序找第一个待定节点。
-pub fn next_focus(project: &Project) -> Option<String> {
-    let order = topological_order(project);
-    let holes: Vec<&str> = project
-        .nodes()
+/// 对齐 Python 的 `_active_topology`：只统计非 fog 节点，双向边算两个方向。
+fn active_topology(
+    project: &Project,
+    include_feedback: bool,
+) -> (
+    HashMap<String, Vec<String>>,
+    HashMap<String, usize>,
+    HashMap<String, usize>,
+) {
+    let nodes = project.nodes();
+    let active: Vec<&str> = nodes
         .iter()
-        .filter(|n| n.get("status").and_then(Value::as_str) == Some("hole"))
+        .filter(|n| n.get("status").and_then(Value::as_str) != Some("fog"))
         .map(|n| model::node_id(n))
         .collect();
-    order
+    let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+    let mut in_deg: HashMap<String, usize> = HashMap::new();
+    let mut out_deg: HashMap<String, usize> = HashMap::new();
+    for id in &active {
+        adj.insert(id.to_string(), Vec::new());
+        in_deg.insert(id.to_string(), 0);
+        out_deg.insert(id.to_string(), 0);
+    }
+    let edges = project
+        .graph
+        .get("edges")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for e in edges {
+        let kind = e.get("kind").and_then(Value::as_str).unwrap_or("primary");
+        if !include_feedback && kind == "feedback" {
+            continue;
+        }
+        let u = e.get("from").and_then(Value::as_str).unwrap_or("");
+        let v = e.get("to").and_then(Value::as_str).unwrap_or("");
+        if !in_deg.contains_key(u) || !in_deg.contains_key(v) {
+            continue;
+        }
+        adj.entry(u.to_string()).or_default().push(v.to_string());
+        *in_deg.get_mut(v).unwrap() += 1;
+        *out_deg.get_mut(u).unwrap() += 1;
+        if kind == "bidirectional" && u != v {
+            adj.entry(v.to_string()).or_default().push(u.to_string());
+            *in_deg.get_mut(u).unwrap() += 1;
+            *out_deg.get_mut(v).unwrap() += 1;
+        }
+    }
+    (adj, in_deg, out_deg)
+}
+
+/// 对齐 `_next_focus_hole`：按拓扑决定心理序列化的下一个待定节点。
+pub fn next_focus_hole(project: &Project) -> Option<String> {
+    let nodes = project.nodes();
+    let holes: Vec<&&Value> = nodes
+        .iter()
+        .filter(|n| n.get("status").and_then(Value::as_str) == Some("hole"))
+        .collect();
+    if holes.is_empty() {
+        return None;
+    }
+    let hole_ids: Vec<String> = holes.iter().map(|n| model::node_id(n).to_string()).collect();
+    let order_idx: HashMap<String, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (model::node_id(n).to_string(), i))
+        .collect();
+    let topo = project.topology();
+
+    if topo == "star" {
+        if let Some(hub) = holes
+            .iter()
+            .find(|n| n.get("role").and_then(Value::as_str) == Some("hub"))
+        {
+            return Some(model::node_id(hub).to_string());
+        }
+        let (_adj, in_deg, out_deg) = active_topology(project, true);
+        return hole_ids.into_iter().max_by_key(|id| {
+            (
+                in_deg.get(id).copied().unwrap_or(0) + out_deg.get(id).copied().unwrap_or(0),
+                std::cmp::Reverse(order_idx.get(id).copied().unwrap_or(usize::MAX)),
+            )
+        });
+    }
+
+    if topo == "ring" {
+        let active: Vec<&&Value> = nodes
+            .iter()
+            .filter(|n| n.get("status").and_then(Value::as_str) != Some("fog"))
+            .collect();
+        if active.is_empty() {
+            return hole_ids.first().cloned();
+        }
+        let start = active
+            .iter()
+            .find(|n| n.get("role").and_then(Value::as_str) == Some("entry"))
+            .map(|n| model::node_id(n).to_string())
+            .unwrap_or_else(|| model::node_id(active[0]).to_string());
+        let (adj_pri, _, _) = active_topology(project, false);
+        let (adj_all, _, _) = active_topology(project, true);
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut queue: VecDeque<String> = VecDeque::new();
+        visited.insert(start.clone());
+        queue.push_back(start);
+        while let Some(cur) = queue.pop_front() {
+            if hole_ids.contains(&cur) {
+                return Some(cur);
+            }
+            let mut nexts = adj_pri.get(&cur).cloned().unwrap_or_default();
+            nexts.extend(adj_all.get(&cur).cloned().unwrap_or_default());
+            for nxt in nexts {
+                if visited.insert(nxt.clone()) {
+                    queue.push_back(nxt);
+                }
+            }
+        }
+        return hole_ids.first().cloned();
+    }
+
+    topological_order(project)
         .into_iter()
-        .find(|id| holes.contains(&id.as_str()))
-        .or_else(|| holes.first().map(|s| s.to_string()))
+        .find(|id| hole_ids.contains(id))
+        .or_else(|| hole_ids.first().cloned())
+}
+
+pub fn next_focus(project: &Project) -> Option<String> {
+    next_focus_hole(project)
 }
 
 fn local_now_minutes() -> String {

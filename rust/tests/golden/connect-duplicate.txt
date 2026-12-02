@@ -1,0 +1,1 @@
+ERROR: 连线 'entry_input -> core_transform' 已存在；如需修改契约请使用 set-edge-contract。
