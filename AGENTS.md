@@ -13,6 +13,8 @@
 
 ## 约定
 
+- **从仓库根跑 `init --state-dir` 会污染全局索引**：引擎会把「仓库根 → 临时目录」写进 `~/.arch-grower/index.json`，之后在仓库根导入引擎的测试会全部失败（`.arch` 建不出来）。对拍后跑 `python scripts/clean_state_index.py` 清掉残留；或把 `--state-dir` 命令放到临时目录执行。
+
 - **零第三方依赖是硬约束**：只用标准库。不要引入 `requirements.txt`、pytest 或打包依赖。
 - **`ARCH_*` 环境变量是测试接缝**：已有 `ARCH_INVARIANTS=off|warn|strict`、`ARCH_SHADOW=off|on`。新增同类开关照此模式，并在 `common.py` 里读。
 - **测试**：`python -m unittest discover -s tests`（约 1 分钟，244 例）。写图的用例默认 `ARCH_SHADOW=off`；真需要断言快照的用基类属性 `shadow = "on"`、`shadow_tests = {...}` 或 `@with_shadow`。
