@@ -1,0 +1,4 @@
+mode = advanced | preset = lean | default_topology = pipeline
+max_depth = 1 | max_chain_len = 5 | max_hub_degree = 4 | max_cycle_len = 4
+max_active_holes = 4 | max_unfolded_solid = 5 | auto_bridge_limit = 2 | allow_feedback = False
+global_fact_char_limit = 2000（当前 global 事实 0 字符）

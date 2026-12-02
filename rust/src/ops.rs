@@ -1262,3 +1262,265 @@ pub fn init(state_dir: &Path, project_root: &Path, args: &InitArgs) -> Result<St
     let project = Project::load(state_dir)?;
     Ok(focus::focus(&project, None))
 }
+
+fn preset_row(preset: &str) -> (i64, i64, i64, i64, i64, i64, i64, bool, i64) {
+    preset_numbers(preset)
+}
+
+fn config_view(project: &Project) -> String {
+    let cfg = &project.config;
+    let s = |k: &str, d: &str| -> String {
+        cfg.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or(d)
+            .to_string()
+    };
+    let n = |k: &str, d: i64| -> i64 { cfg.get(k).and_then(Value::as_i64).unwrap_or(d) };
+    let allow = cfg
+        .get("allow_feedback")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let limit = cfg
+        .get("global_fact_char_limit")
+        .and_then(Value::as_i64)
+        .unwrap_or(3000);
+    let rec = records::load(project).unwrap_or_else(|_| records::default_records(limit));
+    let global_chars: usize = rec
+        .get("facts")
+        .and_then(Value::as_array)
+        .map(|facts| {
+            facts
+                .iter()
+                .filter(|f| records::scopes_of(f).iter().any(|s| s == "global"))
+                .map(|f| {
+                    f.get("text").and_then(Value::as_str).unwrap_or("").chars().count()
+                        + f.get("constraint").and_then(Value::as_str).unwrap_or("").chars().count()
+                })
+                .sum()
+        })
+        .unwrap_or(0);
+    format!(
+        "mode = {} | preset = {} | default_topology = {}\n\
+max_depth = {} | max_chain_len = {} | max_hub_degree = {} | max_cycle_len = {}\n\
+max_active_holes = {} | max_unfolded_solid = {} | auto_bridge_limit = {} | allow_feedback = {}\n\
+global_fact_char_limit = {}（当前 global 事实 {} 字符）",
+        s("mode", "basic"),
+        s("preset", "standard"),
+        s("default_topology", "pipeline"),
+        n("max_depth", 2),
+        n("max_chain_len", 6),
+        n("max_hub_degree", 6),
+        n("max_cycle_len", 5),
+        n("max_active_holes", 4),
+        n("max_unfolded_solid", 7),
+        n("auto_bridge_limit", 4),
+        if allow { "True" } else { "False" },
+        limit,
+        global_chars
+    )
+}
+
+pub struct ConfigSetArgs {
+    pub mode: Option<String>,
+    pub preset: Option<String>,
+    pub max_active_holes: Option<i64>,
+    pub allow_feedback: Option<bool>,
+}
+
+pub fn config_set(project: &Project, args: &ConfigSetArgs) -> Result<String, String> {
+    let mut cfg = match project.config.clone() {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    };
+    if let Some(preset) = &args.preset {
+        if !["standard", "lean", "agent", "platform"].contains(&preset.as_str()) {
+            return Err(format!(
+                "未知预设 '{preset}'。可选：standard / lean / agent / platform。"
+            ));
+        }
+        let (depth, chain, hub, cycle, holes, unfolded, bridge, feedback, chars) =
+            preset_row(preset);
+        cfg.insert("preset".into(), Value::String(preset.clone()));
+        cfg.insert("max_depth".into(), Value::from(depth));
+        cfg.insert("max_chain_len".into(), Value::from(chain));
+        cfg.insert("max_hub_degree".into(), Value::from(hub));
+        cfg.insert("max_cycle_len".into(), Value::from(cycle));
+        cfg.insert("max_active_holes".into(), Value::from(holes));
+        cfg.insert("max_unfolded_solid".into(), Value::from(unfolded));
+        cfg.insert("auto_bridge_limit".into(), Value::from(bridge));
+        cfg.insert("allow_feedback".into(), Value::Bool(feedback));
+        cfg.insert("global_fact_char_limit".into(), Value::from(chars));
+        let mut rec = records::load(project)?;
+        if let Some(settings) = rec.get_mut("settings").and_then(Value::as_object_mut) {
+            settings.insert("global_fact_char_limit".into(), Value::from(chars));
+        }
+        records::save(project, rec)?;
+    }
+    if let Some(mode) = &args.mode {
+        if !["basic", "advanced"].contains(&mode.as_str()) {
+            return Err(format!("未知模式 '{mode}'。可选：basic / advanced。"));
+        }
+        cfg.insert("mode".into(), Value::String(mode.clone()));
+    }
+    if let Some(v) = args.max_active_holes {
+        cfg.insert("max_active_holes".into(), Value::from(v));
+    }
+    if let Some(v) = args.allow_feedback {
+        cfg.insert("allow_feedback".into(), Value::Bool(v));
+    }
+    // Python 的 config 写入是重建规范键序，而不是在旧对象上原地改。
+    let canonical = |k: &str, d: Value| -> Value { cfg.get(k).cloned().unwrap_or(d) };
+    let mut ordered = Map::new();
+    ordered.insert("preset".into(), canonical("preset", Value::String("standard".into())));
+    ordered.insert(
+        "default_topology".into(),
+        canonical("default_topology", Value::String("pipeline".into())),
+    );
+    for key in [
+        "max_depth",
+        "max_chain_len",
+        "max_hub_degree",
+        "max_cycle_len",
+        "max_active_holes",
+        "max_unfolded_solid",
+        "auto_bridge_limit",
+        "allow_feedback",
+        "global_fact_char_limit",
+    ] {
+        if let Some(v) = cfg.get(key) {
+            ordered.insert(key.into(), v.clone());
+        }
+    }
+    if let Some(v) = cfg.get("mode") {
+        ordered.insert("mode".into(), v.clone());
+    }
+    state::write_json_atomic(
+        &project.dir.join("config.json"),
+        &Value::Object(ordered),
+    )?;
+    let final_cfg = Project::load(&project.dir)?;
+    shadow::commit(
+        &project.dir,
+        "config",
+        &format!(
+            "config mode={} preset={}",
+            final_cfg.config.get("mode").and_then(Value::as_str).unwrap_or("basic"),
+            final_cfg.config.get("preset").and_then(Value::as_str).unwrap_or("standard")
+        ),
+    )?;
+    let mut out = String::new();
+    if let Some(mode) = &args.mode {
+        out.push_str(&format!(
+            "[MODE] 已切换为 {mode} 模式。MCP 工具列表已更新；高级命令说明见 references/advanced.md。\n"
+        ));
+    }
+    out.push_str(&config_view(&final_cfg));
+    Ok(out)
+}
+
+pub fn config_show(project: &Project) -> String {
+    config_view(project)
+}
+
+pub fn facts(project: &Project, all: bool) -> Result<String, String> {
+    let rec = records::load(project)?;
+    let facts = rec.get("facts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let graveyard = rec
+        .get("graveyard")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if !all {
+        let global: Vec<&Value> = facts
+            .iter()
+            .filter(|f| records::scopes_of(f).iter().any(|s| s == "global"))
+            .collect();
+        let chars: usize = global
+            .iter()
+            .map(|f| {
+                f.get("text").and_then(Value::as_str).unwrap_or("").chars().count()
+                    + f.get("constraint").and_then(Value::as_str).unwrap_or("").chars().count()
+            })
+            .sum();
+        let limit = rec
+            .get("settings")
+            .and_then(|s| s.get("global_fact_char_limit"))
+            .and_then(Value::as_i64)
+            .unwrap_or(3000);
+        let mut out = format!("global 事实 {} 条，共 {} 字符（上限 {limit}）：", global.len(), chars);
+        if global.is_empty() {
+            out.push_str("\n（无）");
+        } else {
+            for f in global {
+                out.push('\n');
+                out.push_str(&views::fact_line(f, true));
+            }
+        }
+        return Ok(out);
+    }
+    let mut out = String::new();
+    let mut order: Vec<String> = Vec::new();
+    for f in &facts {
+        for s in records::scopes_of(f) {
+            if !order.contains(&s) {
+                order.push(s);
+            }
+        }
+    }
+    for scope in order {
+        let items: Vec<&Value> = facts
+            .iter()
+            .filter(|f| records::scopes_of(f).iter().any(|s| *s == scope))
+            .collect();
+        if items.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("--- 作用域 {scope}（{} 条）---", items.len()));
+        for f in items {
+            out.push('\n');
+            out.push_str(&views::fact_line(f, false));
+        }
+    }
+    if !graveyard.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!("--- 墓志（{} 条）---", graveyard.len()));
+        for g in &graveyard {
+            out.push('\n');
+            out.push_str(&views::grave_line(g));
+        }
+    }
+    if out.is_empty() {
+        out.push_str("（无）");
+    }
+    Ok(out)
+}
+
+pub fn open_list(project: &Project, all: bool) -> Result<String, String> {
+    let rec = records::load(project)?;
+    let items = rec
+        .get("open_items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let shown: Vec<&Value> = items
+        .iter()
+        .filter(|o| {
+            all || o.get("status").and_then(Value::as_str) != Some("resolved")
+        })
+        .collect();
+    let mut out = format!("待办项 {} 条：", shown.len());
+    if shown.is_empty() {
+        out.push_str("\n（无）");
+    } else {
+        for o in shown {
+            out.push('\n');
+            out.push_str(&views::open_line(o));
+        }
+    }
+    Ok(out)
+}

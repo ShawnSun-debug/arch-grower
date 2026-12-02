@@ -59,7 +59,14 @@ fn git(state_dir: &Path) -> Command {
 /// 提交一次快照并打 tag；影子仓库不存在时静默跳过（对齐 `_shadow_enabled`）。
 pub fn commit(state_dir: &Path, tag: &str, message: &str) -> Result<(), String> {
     if !enabled(state_dir) {
-        return Ok(());
+        // Python 在写命令里按需创建影子仓库；ARCH_SHADOW=off 时保持关闭。
+        let off = std::env::var("ARCH_SHADOW")
+            .map(|v| v.trim().eq_ignore_ascii_case("off"))
+            .unwrap_or(false);
+        if off {
+            return Ok(());
+        }
+        init(state_dir)?;
     }
     let existing: Vec<&str> = STATE_FILES
         .iter()

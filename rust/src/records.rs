@@ -191,7 +191,7 @@ fn list(rec: &Value, key: &str) -> Vec<Value> {
     rec.get(key).and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
-fn scopes(item: &Value) -> Vec<String> {
+pub fn scopes_of(item: &Value) -> Vec<String> {
     match item.get("scope") {
         Some(Value::Array(items)) => items
             .iter()
@@ -301,7 +301,7 @@ fn render_ground_truth(rec: &Value) -> String {
 
     let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
     for f in &active {
-        for scope in scopes(f) {
+        for scope in scopes_of(f) {
             match groups.iter_mut().find(|(s, _)| *s == scope) {
                 Some((_, items)) => items.push((*f).clone()),
                 None => groups.push((scope, vec![(*f).clone()])),
@@ -338,7 +338,7 @@ fn render_ground_truth(rec: &Value) -> String {
             out.push(fact_line_plain(f));
             out.push(format!(
                 "  - 作用域：{} · 由 {} 取代",
-                scopes(f).join(", "),
+                scopes_of(f).join(", "),
                 superseded_by.get(id).cloned().unwrap_or_default()
             ));
         }
@@ -371,7 +371,7 @@ fn render_graveyard(rec: &Value) -> String {
 }
 
 fn scope_join(item: &Value) -> String {
-    let s = scopes(item).join(", ");
+    let s = scopes_of(item).join(", ");
     if s.is_empty() {
         "global".to_string()
     } else {

@@ -169,6 +169,63 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("config") => {
+            let mode = take_option(&mut args, "--mode");
+            let preset = take_option(&mut args, "--preset");
+            let max_active_holes = take_option(&mut args, "--max-active-holes")
+                .and_then(|v| v.parse::<i64>().ok());
+            let allow_feedback = take_option(&mut args, "--allow-feedback").map(|v| {
+                matches!(v.trim().to_lowercase().as_str(), "true" | "1" | "yes" | "on")
+            });
+            match open_project(state_dir) {
+                Ok(project) => {
+                    if mode.is_none()
+                        && preset.is_none()
+                        && max_active_holes.is_none()
+                        && allow_feedback.is_none()
+                    {
+                        println!("{}", ops::config_show(&project));
+                        ExitCode::SUCCESS
+                    } else {
+                        match ops::config_set(
+                            &project,
+                            &ops::ConfigSetArgs {
+                                mode,
+                                preset,
+                                max_active_holes,
+                                allow_feedback,
+                            },
+                        ) {
+                            Ok(text) => {
+                                println!("{text}");
+                                ExitCode::SUCCESS
+                            }
+                            Err(msg) => {
+                                eprintln!("ERROR: {msg}");
+                                ExitCode::FAILURE
+                            }
+                        }
+                    }
+                }
+                Err(code) => code,
+            }
+        }
+        Some("facts") => {
+            let all = take_flag(&mut args, "--all");
+            match open_project(state_dir) {
+                Ok(project) => match ops::facts(&project, all) {
+                    Ok(text) => {
+                        println!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("ERROR: {msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(code) => code,
+            }
+        }
         Some("open") => {
             let sub = args.get(1).cloned().unwrap_or_default();
             match sub.as_str() {
@@ -183,6 +240,22 @@ fn main() -> ExitCode {
                     };
                     match open_project(state_dir) {
                         Ok(project) => match ops::open_add(&project, &args) {
+                            Ok(text) => {
+                                println!("{text}");
+                                ExitCode::SUCCESS
+                            }
+                            Err(msg) => {
+                                eprintln!("ERROR: {msg}");
+                                ExitCode::FAILURE
+                            }
+                        },
+                        Err(code) => code,
+                    }
+                }
+                "list" => {
+                    let all = take_flag(&mut args, "--all");
+                    match open_project(state_dir) {
+                        Ok(project) => match ops::open_list(&project, all) {
                             Ok(text) => {
                                 println!("{text}");
                                 ExitCode::SUCCESS

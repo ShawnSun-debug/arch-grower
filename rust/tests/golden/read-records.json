@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "settings": {
+    "global_fact_char_limit": 2000
+  },
+  "rendered": {
+    "ground_truth.md": "sha256:690ec2e4b6f6a3f95f1351ccfdda8ad4d5fb63bfecde2976a06c81e3e7c22698",
+    "graveyard.md": "sha256:ceea92e3af175dd188fc3081086cbab3ce4ee31c34d313141b9044f6c6366a74",
+    "open_items.md": "sha256:455bd7e5fe3418011cb328bce055340c15e42fd4aed1f21f312e0f56b56d4c5d"
+  },
+  "facts": [
+    {
+      "id": "GT-01",
+      "scope": [
+        "entry_input"
+      ],
+      "text": "4G 弱网实测：8MB 分片重传 12s 完成",
+      "constraint": "单分片不得超过 8MB，否则重传成本过高",
+      "source": "docs/bench/weak-net.md",
+      "date": "2026-12-02",
+      "supersedes": [],
+      "detail": ""
+    }
+  ],
+  "graveyard": [
+    {
+      "id": "GY-01",
+      "node": "final_output",
+      "scheme": "? 最终输出与动作",
+      "reason": "先做单文件续传，多文件并发下一版再考虑",
+      "date": "2026-12-02",
+      "detail": ""
+    }
+  ],
+  "open_items": [
+    {
+      "id": "OI-01",
+      "scope": [
+        "entry_input"
+      ],
+      "question": "服务端是否需要保存每个分片的校验和？",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": true,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-02",
+      "resolved_at": ""
+    }
+  ],
+  "legacy": []
+}
