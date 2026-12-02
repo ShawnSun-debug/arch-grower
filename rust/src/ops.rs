@@ -1073,3 +1073,192 @@ pub fn graveyard_add(project: &Project, args: &GraveyardAddArgs) -> Result<Strin
     )?;
     Ok(format!("已记入墓志：\n{}", views::grave_line(&item)))
 }
+
+pub struct InitArgs {
+    pub seed: String,
+    pub topology: String,
+    pub mode: String,
+    pub preset: String,
+}
+
+fn preset_numbers(preset: &str) -> (i64, i64, i64, i64, i64, i64, i64, bool, i64) {
+    // (max_depth, max_chain_len, max_hub_degree, max_cycle_len, max_active_holes,
+    //  max_unfolded_solid, auto_bridge_limit, allow_feedback, global_fact_char_limit)
+    match preset {
+        "lean" => (1, 5, 4, 4, 4, 5, 2, false, 2000),
+        "agent" => (2, 6, 6, 6, 4, 7, 4, true, 3000),
+        "platform" => (3, 8, 8, 6, 5, 9, 4, true, 4000),
+        _ => (2, 6, 6, 5, 4, 7, 4, true, 3000),
+    }
+}
+
+fn node_value(
+    id: &str,
+    label: &str,
+    role: Option<&str>,
+    spec: &str,
+) -> Value {
+    let mut n = Map::new();
+    n.insert("id".into(), Value::String(id.into()));
+    n.insert("label".into(), Value::String(label.into()));
+    n.insert("status".into(), Value::String("hole".into()));
+    n.insert("type".into(), Value::String("port".into()));
+    if let Some(role) = role {
+        n.insert("role".into(), Value::String(role.into()));
+    }
+    n.insert("spec".into(), Value::String(spec.into()));
+    n.insert("file_path".into(), Value::String(String::new()));
+    n.insert("last_tag".into(), Value::String(String::new()));
+    Value::Object(n)
+}
+
+fn edge_value(from: &str, to: &str, contract: &str, kind: Option<&str>) -> Value {
+    let mut e = Map::new();
+    e.insert("from".into(), Value::String(from.into()));
+    e.insert("to".into(), Value::String(to.into()));
+    e.insert("contract".into(), Value::String(contract.into()));
+    if let Some(kind) = kind {
+        e.insert("kind".into(), Value::String(kind.into()));
+    }
+    Value::Object(e)
+}
+
+fn init_graph(topology: &str) -> Value {
+    let (nodes, edges) = match topology {
+        "ring" => (
+            vec![
+                node_value("perceive", "? 感知与观测入口", Some("entry"), "待定义系统每轮闭环如何接收外部触发或观测最新状态"),
+                node_value("decide", "? 决策与规划核心", None, "待定义基于当前状态做决策、路由或生成行动计划的逻辑"),
+                node_value("act", "? 执行与状态回写", Some("exit"), "待定义执行外部动作并将结果反馈回下一轮感知的逻辑"),
+            ],
+            vec![
+                edge_value("perceive", "decide", "TBD", None),
+                edge_value("decide", "act", "TBD", None),
+                edge_value("act", "perceive", "TBD (闭环反馈)", Some("feedback")),
+            ],
+        ),
+        "star" => (
+            vec![
+                node_value("core_hub", "? 核心调度与事件中枢", Some("hub"), "待定义中心中枢的通信协议、状态边界与事件分发规则"),
+                node_value("spoke_a", "? 外围通道 / 模块 A", Some("spoke"), "待定义接入中枢的第一个核心能力或交互通道"),
+                node_value("spoke_b", "? 外围通道 / 模块 B", Some("spoke"), "待定义接入中枢的第二个核心能力或执行模块"),
+            ],
+            vec![
+                edge_value("core_hub", "spoke_a", "TBD", Some("bidirectional")),
+                edge_value("core_hub", "spoke_b", "TBD", Some("bidirectional")),
+            ],
+        ),
+        _ => (
+            vec![
+                node_value("entry_input", "? 触发与输入边界", None, "待定义系统如何接收初始触发或输入数据"),
+                node_value("core_transform", "? 核心处理黑盒", None, "待定义核心业务变换逻辑"),
+                node_value("final_output", "? 最终输出与动作", None, "待定义系统的最终交付形态或副作用"),
+            ],
+            vec![
+                edge_value("entry_input", "core_transform", "TBD", None),
+                edge_value("core_transform", "final_output", "TBD", None),
+            ],
+        ),
+    };
+    let mut graph = Map::new();
+    graph.insert("step".into(), Value::from(1));
+    graph.insert("topology".into(), Value::String(topology.into()));
+    graph.insert("nodes".into(), Value::Array(nodes));
+    graph.insert("edges".into(), Value::Array(edges));
+    graph.insert("version".into(), Value::from(1));
+    graph.insert("rev".into(), Value::from(1));
+    Value::Object(graph)
+}
+
+pub fn init(state_dir: &Path, project_root: &Path, args: &InitArgs) -> Result<String, String> {
+    // Python 用文本模式写这四个小文件，Windows 上会落成 CRLF；graph/records/md 则是 LF。
+    fn write_text(path: &Path, text: &str) -> Result<(), String> {
+        let text = if cfg!(windows) {
+            text.replace('\n', "\r\n")
+        } else {
+            text.to_string()
+        };
+        std::fs::write(path, text.as_bytes()).map_err(|e| format!("写 {} 失败：{e}", path.display()))
+    }
+    fn write_json_text(path: &Path, value: &Value) -> Result<(), String> {
+        let bytes = state::to_python_bytes(value)?;
+        let text = String::from_utf8(bytes).map_err(|e| format!("序列化失败：{e}"))?;
+        write_text(path, &text)
+    }
+    let seed = args.seed.trim();
+    if seed.is_empty() {
+        return Err("init 需要 --seed（一句话说明项目意图）。".to_string());
+    }
+    if !["pipeline", "ring", "star"].contains(&args.topology.as_str()) {
+        return Err(format!(
+            "未知拓扑 '{}'。可选：pipeline / ring / star。",
+            args.topology
+        ));
+    }
+    if !["basic", "advanced"].contains(&args.mode.as_str()) {
+        return Err(format!("未知模式 '{}'。可选：basic / advanced。", args.mode));
+    }
+    if !["standard", "lean", "agent", "platform"].contains(&args.preset.as_str()) {
+        return Err(format!(
+            "未知预设 '{}'。可选：standard / lean / agent / platform。",
+            args.preset
+        ));
+    }
+    if state_dir.exists()
+        && std::fs::read_dir(state_dir)
+            .map(|mut it| it.next().is_some())
+            .unwrap_or(false)
+    {
+        return Err(format!(
+            "状态目录已存在且非空：{}。换一个 --state-dir，或先清理。",
+            state_dir.display()
+        ));
+    }
+    std::fs::create_dir_all(state_dir).map_err(|e| format!("创建状态目录失败：{e}"))?;
+
+    write_text(
+        &state_dir.join("SEED.md"),
+        &format!("# 项目初始意图 (SEED)\n\n{seed}\n"),
+    )?;
+
+    let graph = init_graph(&args.topology);
+    state::write_json_atomic(&state_dir.join("graph.json"), &graph)?;
+
+    let (depth, chain, hub, cycle, holes, unfolded, bridge, feedback, chars) =
+        preset_numbers(&args.preset);
+    let mut cfg = Map::new();
+    cfg.insert("preset".into(), Value::String(args.preset.clone()));
+    cfg.insert("default_topology".into(), Value::String(args.topology.clone()));
+    cfg.insert("max_depth".into(), Value::from(depth));
+    cfg.insert("max_chain_len".into(), Value::from(chain));
+    cfg.insert("max_hub_degree".into(), Value::from(hub));
+    cfg.insert("max_cycle_len".into(), Value::from(cycle));
+    cfg.insert("max_active_holes".into(), Value::from(holes));
+    cfg.insert("max_unfolded_solid".into(), Value::from(unfolded));
+    cfg.insert("auto_bridge_limit".into(), Value::from(bridge));
+    cfg.insert("allow_feedback".into(), Value::Bool(feedback));
+    cfg.insert("global_fact_char_limit".into(), Value::from(chars));
+    cfg.insert("mode".into(), Value::String(args.mode.clone()));
+    state::write_json_atomic(&state_dir.join("config.json"), &Value::Object(cfg))?;
+
+    records::save_in(state_dir, records::default_records(chars))?;
+
+    let mut grounding = Map::new();
+    grounding.insert("sources".into(), Value::Array(vec![]));
+    write_json_text(&state_dir.join("grounding.json"), &Value::Object(grounding))?;
+
+    let mut st = Map::new();
+    st.insert(
+        "project_root".into(),
+        Value::String(project_root.display().to_string()),
+    );
+    write_json_text(&state_dir.join("state.json"), &Value::Object(st))?;
+
+    write_text(&state_dir.join(".gitignore"), "shadow.git/\n")?;
+
+    shadow::init(state_dir)?;
+    shadow::commit(state_dir, "arch-step-01", "init")?;
+
+    let project = Project::load(state_dir)?;
+    Ok(focus::focus(&project, None))
+}

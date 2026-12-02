@@ -43,6 +43,7 @@
   - 完成记录写路径基础设施：纯 Rust SHA-256、三份 markdown 渲染（事实/墓志/待办）、两阶段保存（旧摘要 json → md → 新摘要 json）、md 写盘按 LF，摘要按字节算。
   - 完成 `open add` / `open resolve`：必填 kind/owner 校验、作用域归一（global / 节点 id）、编号递增、登记即写空 resolution/resolved_at、重复解决与不存在编号的文案，并与 Python 逐字节对拍（records.json + 三份 md + 输出 + 快照 tag）。
   - 完成 `verify` / `graveyard add`：事实沉淀（来源、多作用域、取代链）、被取代事实单列小节、墓志 advanced 模式校验与 `grave-*` 快照；输出与四份落盘文件均与 Python 逐字节一致。
+  - 完成 `init`：pipeline/ring/star 三套骨架、standard/lean/agent/platform 四套预设、SEED/config/records/grounding/state/.gitignore 与影子首快照，五种组合与 Python 逐字节一致（stdout 即焦点视图）。
   - 待办：`rescope` / `legacy` / `meta` 等记录命令与 `deactivate` / `fold` / `promote` 尚未移植；`doctor`/`fork` 子命令未实现；子系统作用域（`--in`）暂不支持。
 - **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
 

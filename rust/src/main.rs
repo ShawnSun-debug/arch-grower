@@ -91,6 +91,33 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("init") => {
+            let seed = take_option(&mut args, "--seed").unwrap_or_default();
+            let topology = take_option(&mut args, "--topology")
+                .unwrap_or_else(|| "pipeline".into());
+            let mode = take_option(&mut args, "--mode").unwrap_or_else(|| "basic".into());
+            let preset = take_option(&mut args, "--preset").unwrap_or_else(|| "standard".into());
+            let args = ops::InitArgs {
+                seed,
+                topology,
+                mode,
+                preset,
+            };
+            let root = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let target = state_dir
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| root.join(".arch"));
+            match ops::init(&target, &root, &args) {
+                Ok(text) => {
+                    println!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(msg) => {
+                    eprintln!("ERROR: {msg}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("verify") => {
             let args = ops::VerifyArgs {
                 fact: take_option(&mut args, "--fact").unwrap_or_default(),

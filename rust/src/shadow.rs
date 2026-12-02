@@ -26,6 +26,27 @@ pub fn enabled(state_dir: &Path) -> bool {
     shadow_dir(state_dir).is_dir()
 }
 
+/// 初始化影子仓库（bare，配合 GIT_WORK_TREE 使用）。
+pub fn init(state_dir: &Path) -> Result<(), String> {
+    let git_dir = shadow_dir(state_dir);
+    if git_dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(state_dir).map_err(|e| format!("创建状态目录失败：{e}"))?;
+    let out = Command::new("git")
+        .args(["init", "--bare", "--quiet"])
+        .arg(&git_dir)
+        .output()
+        .map_err(|e| format!("初始化影子仓库失败：{e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "初始化影子仓库失败：{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
 fn git(state_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.env("GIT_DIR", shadow_dir(state_dir))

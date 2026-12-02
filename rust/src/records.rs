@@ -149,10 +149,10 @@ pub fn today() -> String {
 
 // ---------- 读取与默认结构 ----------
 
-fn default_records() -> Value {
+pub fn default_records(char_limit: i64) -> Value {
     json!({
         "version": 1,
-        "settings": {"global_fact_char_limit": 3000},
+        "settings": {"global_fact_char_limit": char_limit},
         "rendered": {},
         "facts": [],
         "graveyard": [],
@@ -166,7 +166,7 @@ pub fn load(project: &Project) -> Result<Value, String> {
     let mut rec = match std::fs::read_to_string(&path) {
         Ok(text) => serde_json::from_str::<Value>(&text)
             .map_err(|e| format!("records.json 解析失败：{e}"))?,
-        Err(_) => return Ok(default_records()),
+        Err(_) => return Ok(default_records(3000)),
     };
     if !rec.is_object() {
         return Err("records.json 顶层必须是对象".to_string());
@@ -475,7 +475,11 @@ fn digests(rendered: &[(&'static str, String)]) -> Value {
 }
 
 /// 两阶段保存：旧摘要的 json → md → 新摘要的 json。
-pub fn save(project: &Project, mut rec: Value) -> Result<(), String> {
+pub fn save(project: &Project, rec: Value) -> Result<(), String> {
+    save_in(&project.dir, rec)
+}
+
+pub fn save_in(dir: &Path, mut rec: Value) -> Result<(), String> {
     let rendered = render_all(&rec);
     let old_digests = rec
         .get("rendered")
@@ -484,15 +488,15 @@ pub fn save(project: &Project, mut rec: Value) -> Result<(), String> {
     rec.as_object_mut()
         .unwrap()
         .insert("rendered".into(), old_digests);
-    state::write_json_atomic(&project.dir.join("records.json"), &rec)?;
+    state::write_json_atomic(&dir.join("records.json"), &rec)?;
     for (name, text) in &rendered {
-        std::fs::write(project.dir.join(name), text.as_bytes())
+        std::fs::write(dir.join(name), text.as_bytes())
             .map_err(|e| format!("写 {name} 失败：{e}"))?;
     }
     let new_digests = digests(&rendered);
     rec.as_object_mut()
         .unwrap()
         .insert("rendered".into(), new_digests);
-    state::write_json_atomic(&project.dir.join("records.json"), &rec)?;
+    state::write_json_atomic(&dir.join("records.json"), &rec)?;
     Ok(())
 }
