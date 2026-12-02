@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "settings": {
+    "global_fact_char_limit": 3000
+  },
+  "rendered": {
+    "ground_truth.md": "sha256:86fef4815453c10b2d007054719a9519f89a0031cba780e6f681e7f3c2811ad0",
+    "graveyard.md": "sha256:5f5ebbe22015588a9060e4e4699b73c028d5df02bd294d938a2b96ca4f9ec7c9",
+    "open_items.md": "sha256:539a1d432751c035aabdb61bfb7e617b32008cc6c8b2d1ffa96222b2f6404a51"
+  },
+  "facts": [],
+  "graveyard": [],
+  "open_items": [
+    {
+      "id": "OI-01",
+      "scope": [
+        "global"
+      ],
+      "question": "缓存失效策略选哪种？",
+      "kind": "decision",
+      "owner": "user",
+      "blocking": true,
+      "status": "resolved",
+      "resolution": "采用 LRU + TTL，容量 512",
+      "created": "2026-12-02",
+      "resolved_at": "2026-12-02"
+    },
+    {
+      "id": "OI-02",
+      "scope": [
+        "core_transform"
+      ],
+      "question": "选择消息队列？",
+      "kind": "research",
+      "owner": "agent",
+      "blocking": false,
+      "status": "open",
+      "resolution": "",
+      "created": "2026-12-02",
+      "resolved_at": ""
+    }
+  ],
+  "legacy": []
+}

@@ -8,7 +8,15 @@
 use std::path::Path;
 use std::process::Command;
 
-const STATE_FILES: [&str; 4] = ["graph.json", "records.json", "config.json", "SEED.md"];
+const STATE_FILES: [&str; 7] = [
+    "graph.json",
+    "records.json",
+    "config.json",
+    "SEED.md",
+    "ground_truth.md",
+    "graveyard.md",
+    "open_items.md",
+];
 
 fn shadow_dir(state_dir: &Path) -> std::path::PathBuf {
     state_dir.join("shadow.git")

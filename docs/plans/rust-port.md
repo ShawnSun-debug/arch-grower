@@ -40,7 +40,9 @@
   - 完成 `add-node`：空洞上限（preset 4/5）、fog 不占额、重复 id / 节点不存在 / 自环 / 两端同一个节点错误文案、只挂单端与两端劈边（成员与契约继承、`members` 合并），成功与错误路径均与 Python 对拍一致。
   - CLI 参数面对齐 Python：`add-node --node`、作用域统一 `--in`；`collapse` 补齐 `--type / --in-contract / --out-contract`。
   - 完成不变式校验（I1–I11）：递归容器、`ARCH_INVARIANTS=off|warn|strict`、严格模式拒绝写入且报错文案与 Python 一致；合法 fixture 零违规，重复 id / 自环 / 悬空端点三类坏图对拍一致。
-  - 待办：子系统作用域（`--in`）暂不支持并在命令层明确报错；`deactivate` / `fold` / `promote` 与记录类写命令尚未移植；`doctor`/`fork` 子命令未实现。
+  - 完成记录写路径基础设施：纯 Rust SHA-256、三份 markdown 渲染（事实/墓志/待办）、两阶段保存（旧摘要 json → md → 新摘要 json）、md 写盘按 LF，摘要按字节算。
+  - 完成 `open add` / `open resolve`：必填 kind/owner 校验、作用域归一（global / 节点 id）、编号递增、登记即写空 resolution/resolved_at、重复解决与不存在编号的文案，并与 Python 逐字节对拍（records.json + 三份 md + 输出 + 快照 tag）。
+  - 待办：`verify` / `rescope` / `legacy` / `graveyard add` 与 `deactivate` / `fold` / `promote` 尚未移植；`doctor`/`fork` 子命令未实现；子系统作用域（`--in`）暂不支持。
 - **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
 
 ## 非目标

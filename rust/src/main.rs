@@ -23,6 +23,13 @@ fn take_option(args: &mut Vec<String>, name: &str) -> Option<String> {
     found
 }
 
+/// 解析不带值的开关（如 `--blocking`）。
+fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
+    let before = args.len();
+    args.retain(|a| a != name);
+    before != args.len()
+}
+
 fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let dir = state_dir
@@ -60,6 +67,59 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("open") => {
+            let sub = args.get(1).cloned().unwrap_or_default();
+            match sub.as_str() {
+                "add" => {
+                    let blocking = take_flag(&mut args, "--blocking");
+                    let args = ops::OpenAddArgs {
+                        question: take_option(&mut args, "--question").unwrap_or_default(),
+                        kind: take_option(&mut args, "--kind").unwrap_or_default(),
+                        owner: take_option(&mut args, "--owner").unwrap_or_default(),
+                        scope: take_option(&mut args, "--scope").unwrap_or_default(),
+                        blocking,
+                    };
+                    match open_project(state_dir) {
+                        Ok(project) => match ops::open_add(&project, &args) {
+                            Ok(text) => {
+                                println!("{text}");
+                                ExitCode::SUCCESS
+                            }
+                            Err(msg) => {
+                                eprintln!("ERROR: {msg}");
+                                ExitCode::FAILURE
+                            }
+                        },
+                        Err(code) => code,
+                    }
+                }
+                "resolve" => {
+                    let args = ops::OpenResolveArgs {
+                        id: take_option(&mut args, "--id").unwrap_or_default(),
+                        resolution: take_option(&mut args, "--resolution").unwrap_or_default(),
+                        constraint: take_option(&mut args, "--constraint"),
+                        source: take_option(&mut args, "--source"),
+                    };
+                    match open_project(state_dir) {
+                        Ok(project) => match ops::open_resolve(&project, &args) {
+                            Ok(text) => {
+                                println!("{text}");
+                                ExitCode::SUCCESS
+                            }
+                            Err(msg) => {
+                                eprintln!("ERROR: {msg}");
+                                ExitCode::FAILURE
+                            }
+                        },
+                        Err(code) => code,
+                    }
+                }
+                other => {
+                    eprintln!("ERROR: 未知 open 子命令 '{other}'。可选：add / resolve / list。");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("add-node") => {
             let args = ops::AddNodeArgs {
                 id: take_option(&mut args, "--node").unwrap_or_default(),

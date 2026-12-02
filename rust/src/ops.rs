@@ -4,6 +4,8 @@
 use crate::focus;
 use crate::invariants;
 use crate::model::Project;
+use crate::records;
+use crate::views;
 use crate::shadow;
 use crate::state;
 use serde_json::{Map, Value};
@@ -780,5 +782,179 @@ pub fn disconnect(state_dir: &Path, args: &DisconnectArgs) -> Result<String, Str
     Ok(format!(
         "已移除连线 '{u} -> {v}'，快照 {tag}。\n\n{}",
         focus::focus(&project, None)
+    ))
+}
+
+pub struct OpenAddArgs {
+    pub question: String,
+    pub kind: String,
+    pub owner: String,
+    pub scope: String,
+    pub blocking: bool,
+}
+
+fn normalize_scopes(project: &Project, raw: &str) -> Result<Vec<String>, String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw == "root" {
+        return Ok(vec!["global".to_string()]);
+    }
+    let mut out: Vec<String> = Vec::new();
+    for part in raw.split(',') {
+        let s = part.trim();
+        if s.is_empty() {
+            continue;
+        }
+        let s = if s == "root" { "global" } else { s };
+        let known = s == "global"
+            || project
+                .nodes()
+                .iter()
+                .any(|n| n.get("id").and_then(Value::as_str) == Some(s));
+        if !known {
+            return Err(format!("未知作用域 '{s}'：既不是 global，也不是已有节点。"));
+        }
+        if !out.iter().any(|x| x == s) {
+            out.push(s.to_string());
+        }
+    }
+    if out.is_empty() {
+        out.push("global".to_string());
+    }
+    Ok(out)
+}
+
+pub fn open_add(project: &Project, args: &OpenAddArgs) -> Result<String, String> {
+    let kind = if args.kind.trim().is_empty() {
+        "decision".to_string()
+    } else {
+        args.kind.trim().to_string()
+    };
+    if !records::OPEN_KINDS.contains(&kind.as_str()) {
+        return Err(format!(
+            "未知待办类型 '{kind}'。可选：{}。",
+            records::OPEN_KINDS.join(" / ")
+        ));
+    }
+    let owner = if args.owner.trim().is_empty() {
+        "user".to_string()
+    } else {
+        args.owner.trim().to_string()
+    };
+    if !records::OPEN_OWNERS.contains(&owner.as_str()) {
+        return Err(format!(
+            "未知待办归属 '{owner}'。可选：{}。",
+            records::OPEN_OWNERS.join(" / ")
+        ));
+    }
+    let question = args.question.trim();
+    if question.is_empty() {
+        return Err("待办问题不能为空。".to_string());
+    }
+    let scopes = normalize_scopes(project, &args.scope)?;
+    let mut rec = records::load(project)?;
+    let items = rec
+        .get("open_items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let id = records::next_id(&items, "OI");
+    let mut item = Map::new();
+    item.insert("id".into(), Value::String(id.clone()));
+    item.insert(
+        "scope".into(),
+        Value::Array(scopes.into_iter().map(Value::String).collect()),
+    );
+    item.insert("question".into(), Value::String(question.to_string()));
+    item.insert("kind".into(), Value::String(kind));
+    item.insert("owner".into(), Value::String(owner));
+    item.insert("blocking".into(), Value::Bool(args.blocking));
+    item.insert("status".into(), Value::String("open".into()));
+    item.insert("resolution".into(), Value::String(String::new()));
+    item.insert("created".into(), Value::String(records::today()));
+    item.insert("resolved_at".into(), Value::String(String::new()));
+    let item = Value::Object(item);
+    rec["open_items"].as_array_mut().unwrap().push(item.clone());
+    records::save(project, rec)?;
+    shadow::commit(
+        &project.dir,
+        &format!("open-{id}"),
+        &format!("open {id}: {question}"),
+    )?;
+    Ok(format!("已登记待办项：\n{}", views::open_line(&item)))
+}
+
+pub struct OpenResolveArgs {
+    pub id: String,
+    pub resolution: String,
+    pub constraint: Option<String>,
+    pub source: Option<String>,
+}
+
+pub fn open_resolve(project: &Project, args: &OpenResolveArgs) -> Result<String, String> {
+    let mut rec = records::load(project)?;
+    let id = args.id.trim().to_string();
+    let items = rec
+        .get("open_items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let pos = items
+        .iter()
+        .position(|o| o.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or_else(|| format!("待办项 '{id}' 不存在。用 arch open list --all 查看编号。"))?;
+    if items[pos].get("status").and_then(Value::as_str) == Some("resolved") {
+        let date = items[pos].get("resolved_at").and_then(Value::as_str).unwrap_or("");
+        let resolution = items[pos].get("resolution").and_then(Value::as_str).unwrap_or("");
+        return Err(format!("待办项 '{id}' 已在 {date} 解决：{resolution}"));
+    }
+    let resolution = args.resolution.trim().to_string();
+    if resolution.is_empty() {
+        return Err("resolve 需要 --resolution（结论）。".to_string());
+    }
+    let today = records::today();
+    {
+        let item = &mut rec["open_items"].as_array_mut().unwrap()[pos];
+        // 键在登记时已经齐了，原地更新即可保持顺序。
+        item["status"] = Value::String("resolved".into());
+        item["resolution"] = Value::String(resolution.clone());
+        item["resolved_at"] = Value::String(today.clone());
+    }
+    let item = rec["open_items"].as_array().unwrap()[pos].clone();
+
+    if let Some(constraint) = args
+        .constraint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let facts = rec
+            .get("facts")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let gid = records::next_id(&facts, "GT");
+        let mut fact = Map::new();
+        fact.insert("id".into(), Value::String(gid));
+        fact.insert("scope".into(), item.get("scope").cloned().unwrap_or(Value::Null));
+        fact.insert(
+            "text".into(),
+            Value::String(format!("{} → {}", args.id.trim(), resolution)),
+        );
+        fact.insert("constraint".into(), Value::String(constraint.to_string()));
+        if let Some(src) = args.source.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            fact.insert("source".into(), Value::String(src.to_string()));
+        }
+        fact.insert("date".into(), Value::String(today.clone()));
+        rec["facts"].as_array_mut().unwrap().push(Value::Object(fact));
+    }
+    records::save(project, rec)?;
+    shadow::commit(
+        &project.dir,
+        &format!("resolve-{id}"),
+        &format!("resolve {id}"),
+    )?;
+    Ok(format!(
+        "已关闭待办项：\n{}\n  → 已解决 {today}：{resolution}",
+        views::open_line(&item)
     ))
 }
