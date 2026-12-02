@@ -958,3 +958,118 @@ pub fn open_resolve(project: &Project, args: &OpenResolveArgs) -> Result<String,
         views::open_line(&item)
     ))
 }
+
+pub struct VerifyArgs {
+    pub fact: String,
+    pub constraint: String,
+    pub scopes: Vec<String>,
+    pub source: Option<String>,
+    pub supersedes: Vec<String>,
+}
+
+pub fn verify(project: &Project, args: &VerifyArgs) -> Result<String, String> {
+    let fact_text = args.fact.trim();
+    let constraint = args.constraint.trim();
+    if fact_text.is_empty() || constraint.is_empty() {
+        return Err("verify 需要 --fact（观察到的事实）和 --constraint（要钉死的约束）。".to_string());
+    }
+    let mut scopes: Vec<String> = Vec::new();
+    if args.scopes.is_empty() {
+        scopes.push("global".to_string());
+    } else {
+        for raw in &args.scopes {
+            for s in normalize_scopes(project, raw)? {
+                if !scopes.contains(&s) {
+                    scopes.push(s);
+                }
+            }
+        }
+    }
+    let mut rec = records::load(project)?;
+    let facts = rec
+        .get("facts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for sid in &args.supersedes {
+        if !facts.iter().any(|f| f.get("id").and_then(Value::as_str) == Some(sid.as_str())) {
+            return Err(format!("要取代的事实不存在：{sid}。用 arch facts --all 查看现有编号。"));
+        }
+    }
+    let id = records::next_id(&facts, "GT");
+    let mut fact = Map::new();
+    fact.insert("id".into(), Value::String(id.clone()));
+    fact.insert(
+        "scope".into(),
+        Value::Array(scopes.into_iter().map(Value::String).collect()),
+    );
+    fact.insert("text".into(), Value::String(fact_text.to_string()));
+    fact.insert("constraint".into(), Value::String(constraint.to_string()));
+    fact.insert(
+        "source".into(),
+        Value::String(
+            args.source
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string(),
+        ),
+    );
+    fact.insert("date".into(), Value::String(records::today()));
+    fact.insert(
+        "supersedes".into(),
+        Value::Array(args.supersedes.iter().cloned().map(Value::String).collect()),
+    );
+    fact.insert("detail".into(), Value::String(String::new()));
+    let fact = Value::Object(fact);
+    rec["facts"].as_array_mut().unwrap().push(fact.clone());
+    records::save(project, rec)?;
+    let tag = id.to_lowercase();
+    shadow::commit(&project.dir, &tag, &format!("verify {id}"))?;
+    Ok(format!(
+        "已永久沉淀现实事实：\n{}",
+        views::fact_line(&fact, true)
+    ))
+}
+
+pub struct GraveyardAddArgs {
+    pub node: String,
+    pub scheme: String,
+    pub reason: String,
+}
+
+pub fn graveyard_add(project: &Project, args: &GraveyardAddArgs) -> Result<String, String> {
+    if project.mode() != "advanced" {
+        return Err(
+            "[ADVANCED_MODE_REQUIRED] `graveyard` 属于 advanced 模式，当前项目处于 basic 模式（只走流水线最小路径）。JIT 指令：先确认最小路径确实不够用，并征得用户同意后运行 arch config --mode advanced（MCP：arch_config mode=advanced），再重试。"
+                .to_string(),
+        );
+    }
+    let node = args.node.trim();
+    if node.is_empty() || args.scheme.trim().is_empty() || args.reason.trim().is_empty() {
+        return Err("graveyard add 需要 --node、--scheme 和 --reason。".to_string());
+    }
+    let mut rec = records::load(project)?;
+    let items = rec
+        .get("graveyard")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let id = records::next_id(&items, "GY");
+    let mut item = Map::new();
+    item.insert("id".into(), Value::String(id.clone()));
+    item.insert("node".into(), Value::String(node.to_string()));
+    item.insert("scheme".into(), Value::String(args.scheme.trim().to_string()));
+    item.insert("reason".into(), Value::String(args.reason.trim().to_string()));
+    item.insert("date".into(), Value::String(records::today()));
+    item.insert("detail".into(), Value::String(String::new()));
+    let item = Value::Object(item);
+    rec["graveyard"].as_array_mut().unwrap().push(item.clone());
+    records::save(project, rec)?;
+    shadow::commit(
+        &project.dir,
+        &format!("grave-{id}"),
+        &format!("grave {id}: {node}"),
+    )?;
+    Ok(format!("已记入墓志：\n{}", views::grave_line(&item)))
+}

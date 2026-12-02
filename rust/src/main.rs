@@ -30,6 +30,30 @@ fn take_flag(args: &mut Vec<String>, name: &str) -> bool {
     before != args.len()
 }
 
+/// 收集可重复出现的选项（如 `--scope a --scope b`）。
+fn take_multi(args: &mut Vec<String>, name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == name {
+            if i + 1 < args.len() {
+                out.push(args[i + 1].clone());
+                args.drain(i..=i + 1);
+                continue;
+            }
+            args.remove(i);
+            continue;
+        }
+        if let Some(rest) = args[i].strip_prefix(&format!("{name}=")) {
+            out.push(rest.to_string());
+            args.remove(i);
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
 fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let dir = state_dir
@@ -67,6 +91,57 @@ fn main() -> ExitCode {
             }
             Err(code) => code,
         },
+        Some("verify") => {
+            let args = ops::VerifyArgs {
+                fact: take_option(&mut args, "--fact").unwrap_or_default(),
+                constraint: take_option(&mut args, "--constraint").unwrap_or_default(),
+                scopes: take_multi(&mut args, "--scope"),
+                source: take_option(&mut args, "--source"),
+                supersedes: take_multi(&mut args, "--supersedes"),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match ops::verify(&project, &args) {
+                    Ok(text) => {
+                        println!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("ERROR: {msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(code) => code,
+            }
+        }
+        Some("graveyard") => {
+            let sub = args.get(1).cloned().unwrap_or_default();
+            match sub.as_str() {
+                "add" => {
+                    let args = ops::GraveyardAddArgs {
+                        node: take_option(&mut args, "--node").unwrap_or_default(),
+                        scheme: take_option(&mut args, "--scheme").unwrap_or_default(),
+                        reason: take_option(&mut args, "--reason").unwrap_or_default(),
+                    };
+                    match open_project(state_dir) {
+                        Ok(project) => match ops::graveyard_add(&project, &args) {
+                            Ok(text) => {
+                                println!("{text}");
+                                ExitCode::SUCCESS
+                            }
+                            Err(msg) => {
+                                eprintln!("ERROR: {msg}");
+                                ExitCode::FAILURE
+                            }
+                        },
+                        Err(code) => code,
+                    }
+                }
+                other => {
+                    eprintln!("ERROR: 未知 graveyard 子命令 '{other}'。可选：add / list。");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("open") => {
             let sub = args.get(1).cloned().unwrap_or_default();
             match sub.as_str() {

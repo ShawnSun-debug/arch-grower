@@ -227,6 +227,19 @@ fn fact_detail(f: &Value) -> String {
     if let Some(date) = f.get("date").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         bits.push(format!("日期：{date}"));
     }
+    let supersedes: Vec<String> = f
+        .get("supersedes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|s| s.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !supersedes.is_empty() {
+        bits.push(format!("取代：{}", supersedes.join("、")));
+    }
     if bits.is_empty() {
         String::new()
     } else {
@@ -234,8 +247,21 @@ fn fact_detail(f: &Value) -> String {
     }
 }
 
+/// markdown 里的事实行：只有 id/文本/约束，来源与取代放在缩进明细里。
+fn fact_line_plain(f: &Value) -> String {
+    let id = f.get("id").and_then(Value::as_str).unwrap_or("");
+    let text = f.get("text").and_then(Value::as_str).unwrap_or("");
+    let mut line = format!("- [{id}] {text}");
+    if let Some(constraint) = f.get("constraint").and_then(Value::as_str) {
+        if !constraint.is_empty() {
+            line.push_str(&format!(" -> 架构约束：{constraint}"));
+        }
+    }
+    line
+}
+
 fn fact_block(f: &Value) -> Vec<String> {
-    let mut out = vec![views::fact_line(f, false)];
+    let mut out = vec![fact_line_plain(f)];
     let detail = fact_detail(f);
     if !detail.is_empty() {
         out.push(detail);
@@ -251,17 +277,39 @@ fn fact_block(f: &Value) -> Vec<String> {
 fn render_ground_truth(rec: &Value) -> String {
     let mut out = vec![MARKER.to_string(), GT_TITLE.to_string(), String::new()];
     let facts = list(rec, "facts");
+    let mut superseded_by: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    for f in &facts {
+        if let Some(items) = f.get("supersedes").and_then(Value::as_array) {
+            for s in items {
+                if let Some(sid) = s.as_str() {
+                    superseded_by.insert(
+                        sid.to_string(),
+                        f.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+                    );
+                }
+            }
+        }
+    }
+    let active: Vec<&Value> = facts
+        .iter()
+        .filter(|f| {
+            let id = f.get("id").and_then(Value::as_str).unwrap_or("");
+            !superseded_by.contains_key(id)
+        })
+        .collect();
+
     let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
-    for f in facts {
-        for scope in scopes(&f) {
+    for f in &active {
+        for scope in scopes(f) {
             match groups.iter_mut().find(|(s, _)| *s == scope) {
-                Some((_, items)) => items.push(f.clone()),
-                None => groups.push((scope, vec![f.clone()])),
+                Some((_, items)) => items.push((*f).clone()),
+                None => groups.push((scope, vec![(*f).clone()])),
             }
         }
     }
     groups.sort_by(|a, b| a.0.cmp(&b.0));
-    if groups.is_empty() {
+    if groups.is_empty() && superseded_by.is_empty() {
         out.push("暂无记录。".to_string());
         out.push(String::new());
         return out.join("\n");
@@ -271,6 +319,28 @@ fn render_ground_truth(rec: &Value) -> String {
         out.push(String::new());
         for f in items {
             out.extend(fact_block(&f));
+        }
+        out.push(String::new());
+    }
+
+    let replaced: Vec<&Value> = facts
+        .iter()
+        .filter(|f| {
+            let id = f.get("id").and_then(Value::as_str).unwrap_or("");
+            superseded_by.contains_key(id)
+        })
+        .collect();
+    if !replaced.is_empty() {
+        out.push("## 已被取代（focus / export-task 默认不展示）".to_string());
+        out.push(String::new());
+        for f in replaced {
+            let id = f.get("id").and_then(Value::as_str).unwrap_or("");
+            out.push(fact_line_plain(f));
+            out.push(format!(
+                "  - 作用域：{} · 由 {} 取代",
+                scopes(f).join(", "),
+                superseded_by.get(id).cloned().unwrap_or_default()
+            ));
         }
         out.push(String::new());
     }
@@ -362,11 +432,12 @@ fn render_open_items(rec: &Value) -> String {
         .iter()
         .filter(|o| o.get("status").and_then(Value::as_str) == Some("resolved"))
         .collect();
+    if resolved.is_empty() {
+        return out.join("\n");
+    }
     out.push("## 已解决".to_string());
     out.push(String::new());
-    if resolved.is_empty() {
-        out.push("暂无。".to_string());
-    } else {
+    {
         for o in resolved {
             let id = o.get("id").and_then(Value::as_str).unwrap_or("");
             let question = o.get("question").and_then(Value::as_str).unwrap_or("");

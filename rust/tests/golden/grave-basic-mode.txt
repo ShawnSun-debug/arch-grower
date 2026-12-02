@@ -1,0 +1,1 @@
+ERROR: [ADVANCED_MODE_REQUIRED] `graveyard` 属于 advanced 模式，当前项目处于 basic 模式（只走流水线最小路径）。JIT 指令：先确认最小路径确实不够用，并征得用户同意后运行 arch config --mode advanced（MCP：arch_config mode=advanced），再重试。

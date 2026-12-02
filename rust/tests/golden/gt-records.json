@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "settings": {
+    "global_fact_char_limit": 3000
+  },
+  "rendered": {
+    "ground_truth.md": "sha256:00a917b53696215f142345781446af6e6e67d101f21d21ca653a0d02b63fcb58",
+    "graveyard.md": "sha256:679a510e81a1229e334ddc9183685891a88d82337c8a4b112eb93fd617dea3c9",
+    "open_items.md": "sha256:4069fd69eb2e8dcc1c919320096d33c6a5db7f573b8f09b5ffe06cc33127df71"
+  },
+  "facts": [
+    {
+      "id": "GT-01",
+      "scope": [
+        "global"
+      ],
+      "text": "并发上传单节点实测 QPS 1200",
+      "constraint": "上传路径必须支持断点续传",
+      "source": "analysis/bench.json#upload",
+      "date": "2026-12-02",
+      "supersedes": [],
+      "detail": ""
+    },
+    {
+      "id": "GT-02",
+      "scope": [
+        "entry_input"
+      ],
+      "text": "断点续传实测通过",
+      "constraint": "上传失败自动续传",
+      "source": "",
+      "date": "2026-12-02",
+      "supersedes": [
+        "GT-01"
+      ],
+      "detail": ""
+    }
+  ],
+  "graveyard": [
+    {
+      "id": "GY-01",
+      "node": "core_transform",
+      "scheme": "同步阻塞上传",
+      "reason": "移动网络下卡顿明显",
+      "date": "2026-12-02",
+      "detail": ""
+    }
+  ],
+  "open_items": [],
+  "legacy": []
+}
