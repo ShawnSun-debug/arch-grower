@@ -2,6 +2,7 @@
 //! 也是「rev 递增 + 快照 + 焦点回执」三件事凑齐的最小闭环。
 
 use crate::focus;
+use crate::invariants;
 use crate::model::Project;
 use crate::shadow;
 use crate::state;
@@ -152,7 +153,7 @@ pub fn collapse(state_dir: &Path, args: &CollapseArgs) -> Result<String, String>
         }
     }
 
-    let tag = bump_and_commit(state_dir, graph, &format!("collapse {}: {label}", args.node))?;
+    let tag = bump_and_commit(state_dir, graph, &project.config, &format!("collapse {}: {label}", args.node))?;
 
     let project = Project::load(state_dir)?;
     Ok(format!(
@@ -175,12 +176,13 @@ pub fn validate_edge_kind(kind: &str) -> Result<String, String> {
 }
 
 /// step+1、rev+1、原子写、快照提交；返回快照 tag。
-fn bump_and_commit(state_dir: &Path, mut graph: Value, message: &str) -> Result<String, String> {
+fn bump_and_commit(state_dir: &Path, mut graph: Value, cfg: &Value, message: &str) -> Result<String, String> {
     let step = graph.get("step").and_then(Value::as_i64).unwrap_or(0) + 1;
     graph
         .as_object_mut()
         .unwrap()
         .insert("step".into(), Value::from(step));
+    invariants::enforce(&graph, cfg, "")?;
     let rev = graph.get("rev").and_then(Value::as_i64).unwrap_or(0) + 1;
     graph
         .as_object_mut()
@@ -611,6 +613,7 @@ pub fn add_node(state_dir: &Path, args: &AddNodeArgs) -> Result<String, String> 
     let tag = bump_and_commit(
         state_dir,
         graph,
+        &project.config,
         &format!("add-node {} ({status})", args.id),
     )?;
     let project = Project::load(state_dir)?;
@@ -697,6 +700,7 @@ pub fn connect(state_dir: &Path, args: &ConnectArgs) -> Result<String, String> {
     let tag = bump_and_commit(
         state_dir,
         graph,
+        &project.config,
         &format!("connect {} {arrow} {} ({ekind})", args.from, args.to),
     )?;
     let note = if merged {
@@ -771,7 +775,7 @@ pub fn disconnect(state_dir: &Path, args: &DisconnectArgs) -> Result<String, Str
         removed.get("from").and_then(Value::as_str).unwrap_or("").to_string(),
         removed.get("to").and_then(Value::as_str).unwrap_or("").to_string(),
     );
-    let tag = bump_and_commit(state_dir, graph, &format!("disconnect {u} -> {v}"))?;
+    let tag = bump_and_commit(state_dir, graph, &project.config, &format!("disconnect {u} -> {v}"))?;
     let project = Project::load(state_dir)?;
     Ok(format!(
         "已移除连线 '{u} -> {v}'，快照 {tag}。\n\n{}",

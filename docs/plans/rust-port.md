@@ -39,7 +39,8 @@
   - 焦点候选修正：推荐节点（`_next_focus_hole`，含 star/ring/pipeline 三套规则）稳定置顶，补「与焦点不连通 / spec 为空 / 阻塞待办」标注；看板 payload 的 `next_focus` 复用同一实现。
   - 完成 `add-node`：空洞上限（preset 4/5）、fog 不占额、重复 id / 节点不存在 / 自环 / 两端同一个节点错误文案、只挂单端与两端劈边（成员与契约继承、`members` 合并），成功与错误路径均与 Python 对拍一致。
   - CLI 参数面对齐 Python：`add-node --node`、作用域统一 `--in`；`collapse` 补齐 `--type / --in-contract / --out-contract`。
-  - 待办：不变式 I1–I11 尚未在 Rust 侧强制执行，非法图可能被写盘；子系统作用域（`--in`）暂不支持并在命令层明确报错；`deactivate` / `fold` / `promote` 与记录类写命令尚未移植。
+  - 完成不变式校验（I1–I11）：递归容器、`ARCH_INVARIANTS=off|warn|strict`、严格模式拒绝写入且报错文案与 Python 一致；合法 fixture 零违规，重复 id / 自环 / 悬空端点三类坏图对拍一致。
+  - 待办：子系统作用域（`--in`）暂不支持并在命令层明确报错；`deactivate` / `fold` / `promote` 与记录类写命令尚未移植；`doctor`/`fork` 子命令未实现。
 - **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
 
 ## 非目标

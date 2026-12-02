@@ -6,6 +6,7 @@
 pub mod dashboard;
 #[allow(unused_imports)]
 pub mod focus;
+pub mod invariants;
 pub mod model;
 pub mod serve;
 pub mod ops;
