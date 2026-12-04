@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [02 首次初始化](issues/02-first-run-init.md)
+- [03 完整工具面](issues/03-dynamic-tools.md)
 
 ## Fog
 

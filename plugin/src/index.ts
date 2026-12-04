@@ -137,6 +137,37 @@ export function createReadTools(caller: ArchCaller): ToolSpec[] {
   ]
 }
 
+/** 首次使用：显式初始化项目状态；绝不静默写盘。 */
+export function createInitTools(caller: ArchCaller): ToolSpec[] {
+  return [
+    {
+      name: 'arch_init',
+      description: '初始化当前项目的 arch-grower 状态。需要 seed；可选择拓扑、preset 与 basic/advanced 模式。会写盘。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          seed: { type: 'string', description: '用户最初模糊想法的一句话总结（北极星锚点）' },
+          topology: { type: 'string', enum: ['pipeline', 'star', 'ring'], description: '可选：顶层拓扑' },
+          preset: { type: 'string', enum: ['standard', 'lean', 'agent', 'platform'], description: '可选：项目护栏预设' },
+          mode: { type: 'string', enum: ['basic', 'advanced'], description: '可选：项目模式' },
+          embed: { type: 'boolean', description: '兼容旧 schema；Rust 引擎不需要内嵌 Python 脚本' },
+        },
+        required: ['seed'],
+      },
+      output: textOutput,
+      execute: async (args) => {
+        const payload: Record<string, unknown> = { seed: required(args, 'seed', 'arch_init') }
+        if (str(args.topology)) payload.topology = str(args.topology)
+        if (str(args.preset)) payload.preset = str(args.preset)
+        if (str(args.mode)) payload.mode = str(args.mode)
+        if (args.embed === true) payload.embed = true
+        return caller.call('arch_init', payload)
+      },
+    },
+  ]
+}
+
 export function createWriteTools(caller: ArchCaller): ToolSpec[] {
   return [
     {
@@ -187,7 +218,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   const python = config.python?.trim() || 'python'
   const caller = createCaller(projectDir, python, config.engineBinary?.trim() || null, undefined, toCliArgs)
 
-  for (const tool of [...createReadTools(caller), ...createWriteTools(caller)]) {
+  for (const tool of [...createReadTools(caller), ...createInitTools(caller), ...createWriteTools(caller)]) {
     ctx.effect(() => ctx.tools.register(defineTool(tool as never)))
   }
   // 随包分发的两个技能在插件加载时注册，装完插件技能列表里就有，不必再手工同步。

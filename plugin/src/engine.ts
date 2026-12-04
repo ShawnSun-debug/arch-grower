@@ -202,6 +202,13 @@ export function toCliArgs(tool: string, args: Record<string, unknown>): string[]
       if (args.with_superseded) argv.push('--with-superseded')
       return argv
     }
+    case 'arch_init': {
+      const argv = ['init', '--seed', String(args.seed)]
+      flag(argv, 'topology', '--topology')
+      flag(argv, 'preset', '--preset')
+      flag(argv, 'mode', '--mode')
+      return argv
+    }
     case 'arch_collapse': {
       const argv = ['collapse', '--node', String(args.node_id), '--label', String(args.label), '--spec', String(args.spec)]
       flag(argv, 'stage', '--stage')

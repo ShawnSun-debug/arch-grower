@@ -80,6 +80,7 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
 fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
     let base: &[&str] = match tool {
         "arch_status" => &["status"],
+        "arch_init" => &["init"],
         "arch_focus" => &["focus"],
         "arch_collapse" => &["collapse"],
         "arch_connect" => &["connect"],

@@ -26,16 +26,21 @@ try {
   const smokePath = join(app, 'smoke.mjs')
   writeFileSync(smokePath, [
     "import assert from 'node:assert/strict'",
-    "import { execFileSync, spawnSync } from 'node:child_process'",
-    "import { join } from 'node:path'",
+    "import { spawnSync } from 'node:child_process'",
     "import { bundledEngineBinary, bundledEngineProblem, createCaller } from 'dsh-arch-grower/engine'",
     "const project = process.argv[2]",
     "const binary = bundledEngineBinary()",
     "assert.ok(binary, bundledEngineProblem())",
-    "execFileSync(binary, ['init', '--seed', '安装包无 Python', '--state-dir', join(project, '.arch')], { cwd: project, env: { ...process.env, ARCH_SHADOW: 'off' } })",
+
     "assert.equal(spawnSync('python', ['--version']).status, null)",
     "const caller = createCaller(project, 'definitely-no-python')",
-    "try { const result = await caller.call('arch_status', {}); assert.match(result.content, /=== 项目状态/); console.log('package_smoke_ok') } finally { caller.close?.() }",
+    "try {",
+    "  const init = await caller.call('arch_init', { seed: '安装包无 Python' })",
+    "  assert.match(init.content, /北极星|焦点|当前/)",
+    "  const status = await caller.call('arch_status', {})",
+    "  assert.match(status.content, /=== 项目状态/)",
+    "  console.log('package_smoke_ok')",
+    "} finally { caller.close?.() }",
   ].join('\n'))
 
   const noPythonPath = process.platform === 'win32' ? 'C:\\Windows\\System32;C:\\Windows;C:\\Program Files\\Git\\cmd' : '/usr/local/bin:/usr/bin:/bin'
