@@ -714,7 +714,16 @@ fn project_with(project: &Project, graph: &Value) -> Project {
 }
 
 fn focus_text(project: &Project, graph: &Value, node: Option<&str>) -> String {
-    focus::focus(&project_with(project, graph), node)
+    // Python 的 `op_focus` 每次都重新读 records；reset / receipt 先落盘再渲染，
+    // 若继续用调用方传入的 Project.records，新墓志/事实不会出现在 focus 段。
+    let mut current = project_with(project, graph);
+    let records_path = current.dir.join("records.json");
+    current.records = if records_path.is_file() {
+        state::read_json(&records_path).ok()
+    } else {
+        None
+    };
+    focus::focus(&current, node)
 }
 
 fn head(text_value: &str, limit: usize) -> String {

@@ -31,6 +31,8 @@ static SETUP: Once = Once::new();
 fn setup() {
     SETUP.call_once(|| {
         std::env::set_var("ARCH_SHADOW", "off");
+        // receipt/reset goldens 的日期固定为 2026-12-02。
+        std::env::set_var("ARCH_TODAY", "2026-12-02");
         std::env::set_current_dir(repo_root()).expect("切到仓库根");
     });
 }
@@ -111,14 +113,9 @@ const KEY_FILES: [&str; 5] = [
     "open_items.md",
 ];
 
-/// `focus.rs` 目前与 Python 有三处渲染差异（已上报 lead，不在本模块边界内）：
-/// 1. `fog_backlog` 只收焦点节点的邻居，Python 收整个作用域；
-/// 2. 待办项后面缺「另有 N 条墓志 未展开（arch facts --all 查看）。」；
-/// 3. `compact_node` 把 `role` 排在 `spec` 前面，Python 是 `spec` 在前。
-///
-/// 因此默认只对「命令自身的输出段」逐字节比较（focus 段由共享模块产出）。
-/// focus.rs 修好后把开关置 true，即可恢复整段逐字节对拍。
-const FOCUS_PARITY: bool = false;
+/// `focus.rs` 已对齐 Python 的三处渲染差异（全作用域 fog、隐藏记录汇总行、
+/// 节点原键序）；这里恢复整段 stdout 逐字节对拍，防止共享渲染逻辑漂移。
+const FOCUS_PARITY: bool = true;
 
 fn command_part(output: &str) -> &str {
     match output.split_once("\n\n=== 北极星锚点") {

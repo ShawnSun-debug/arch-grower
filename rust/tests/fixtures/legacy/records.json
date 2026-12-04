@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "settings": {
+    "global_fact_char_limit": 3000
+  },
+  "rendered": {
+    "ground_truth.md": "sha256:d048a3346ede51704cc22fee94e1ce3dc0f4b107aa91efeb89cb044733abf24f",
+    "graveyard.md": "sha256:7456c091c1318a6719f8fa584ba3b0f30b7c3c64701df411aae3c32ff20573f2",
+    "open_items.md": "sha256:9f648d831f899e79ee37b7a36922551fbb32a187ae894ef63c31a0a702c32b1a"
+  },
+  "facts": [],
+  "graveyard": [],
+  "open_items": [],
+  "legacy": [
+    {
+      "id": "LG-01",
+      "source": "ground_truth.md",
+      "section": "",
+      "text": "- [GT-01] 4G 弱网实测：8MB 分片重传 12s 完成 -> 架构约束：单分片不得超过 8MB\n  - 来源：docs/bench/weak-net.md",
+      "status": "open",
+      "note": "",
+      "imported": "2026-12-02"
+    },
+    {
+      "id": "LG-02",
+      "source": "ground_truth.md",
+      "section": "## 硬件",
+      "text": "设备 B 在弱网下丢包率 12%。",
+      "status": "open",
+      "note": "",
+      "imported": "2026-12-02"
+    },
+    {
+      "id": "LG-03",
+      "source": "ground_truth.md",
+      "section": "## 硬件 / ### 固件",
+      "text": "- 固件版本 3.2 必须支持断点续传。",
+      "status": "open",
+      "note": "",
+      "imported": "2026-12-02"
+    },
+    {
+      "id": "LG-04",
+      "source": "graveyard.md",
+      "section": "",
+      "text": "- ❌ [节点 final_output / 旧方案] 废弃原因：先做单文件续传",
+      "status": "open",
+      "note": "",
+      "imported": "2026-12-02"
+    },
+    {
+      "id": "LG-05",
+      "source": "open_items.md",
+      "section": "",
+      "text": "1. 调研：设备 B 的休眠功耗。",
+      "status": "open",
+      "note": "",
+      "imported": "2026-12-02"
+    }
+  ]
+}

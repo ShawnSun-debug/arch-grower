@@ -1,0 +1,5 @@
+[LG-03] 来自 ground_truth.md · 标题：## 硬件 / ### 固件（待处理共 5 条）
+
+- 固件版本 3.2 必须支持断点续传。
+
+处理：按类型用 verify --scope [--supersedes] / graveyard add / open add / set-node-state 记录，流程规则移到项目 AGENTS.md，无用的不记；然后 arch legacy resolve --id LG-03 --note "拆为 ..."（完整步骤：arch legacy list）。

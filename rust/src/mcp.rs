@@ -34,15 +34,22 @@ fn flag_for(key: &str) -> Option<String> {
         "after_node" => "after",
         "before_node" => "before",
         "state_dir" | "action" => return None,
+        "source_type" => "type",
+        "include_resolved" => "all",
         _ => key,
     };
     Some(format!("--{}", mapped.replace('_', "-")))
 }
 
-fn translate_args(args: &Map<String, Value>) -> Vec<String> {
+fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
     let mut out = Vec::new();
     for (key, value) in args {
-        let Some(flag) = flag_for(key) else { continue };
+        let flag = if tool == "arch_export_task" && key == "scope" {
+            Some("--in".to_string())
+        } else {
+            flag_for(key)
+        };
+        let Some(flag) = flag else { continue };
         match value {
             Value::String(s) if s.is_empty() => {}
             Value::String(s) => {
@@ -86,10 +93,19 @@ fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
         "arch_graveyard_add" => &["graveyard", "add"],
         "arch_export_ui" => &["export-ui"],
         "arch_open" => &["open"],
+        "arch_rescope" => &["rescope"],
+        "arch_legacy" => &["legacy"],
+        "arch_ground" => &["ground"],
+        "arch_migrate_records" => &["migrate-records"],
+        "arch_export_task" => &["export-task"],
         _ => return None,
     };
     let mut argv: Vec<String> = base.iter().map(|s| s.to_string()).collect();
     if tool == "arch_open" {
+        let action = param_str(args, "action").unwrap_or("list");
+        argv.push(action.to_string());
+    }
+    if tool == "arch_legacy" {
         let action = param_str(args, "action").unwrap_or("list");
         argv.push(action.to_string());
     }
@@ -132,7 +148,7 @@ fn call_tool(name: &str, args: &Map<String, Value>) -> Value {
             true,
         );
     };
-    argv.extend(translate_args(args));
+    argv.extend(translate_args(name, args));
     match run_cli(&argv) {
         Ok(text) => text_result(text, false),
         Err(msg) => text_result(msg, true),

@@ -10,6 +10,9 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, VecDeque};
 
 const SPEC_MARKS: [&str; 2] = ["待定", "待定义"];
+// 与 Python `common.py` 同名常量一致：默认视图限制邻接边/邻接节点/fog 条数。
+const FOCUS_FOG_LIMIT: usize = 8;
+const FOCUS_NEIGHBOR_LIMIT: usize = 12;
 
 pub fn focus(project: &Project, node: Option<&str>) -> String {
     let active = active_ids(project);
@@ -55,9 +58,12 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
                 .unwrap_or("standard")
         ));
     }
-    let slice = build_slice(project, &focus_id);
+    let (slice, truncation) = build_slice(project, &focus_id);
     out.push("=== 当前焦点 1-Hop 切片 ===".to_string());
     out.push(serde_json::to_string_pretty(&slice).unwrap_or_else(|_| "{}".into()));
+    if !truncation.is_empty() {
+        out.push(truncation);
+    }
 
     let keys = related_keys(project, &focus_id);
     out.push(format!("=== 相关记录（作用域：{}）===", keys.join(", ")));
@@ -71,7 +77,7 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
 
     out.push("=== 下一轮建议 ===".to_string());
     out.push("按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：".to_string());
-    let mut candidates = candidates(project, &focus_id);
+    let candidates = candidates(project, &focus_id);
     if candidates.is_empty() {
         out.push("  （暂无待定节点，可 add-node --status fog 记录储备想法）".to_string());
     } else {
@@ -166,34 +172,83 @@ fn is_superseded(project: &Project, fact: &Value) -> bool {
     })
 }
 
-/// 切片里的节点：只保留 agent 需要的字段，键序与 Python 一致。
+/// 切片里的节点：对齐 Python 的 `_node_view` + `_compact_node`。
+///
+/// Python 从节点原有键序出发，再覆盖 `impl/verify/refs`，最后删掉空字段。
+/// 因此 role 可能出现在 spec 前（原始节点如此），也可能出现在 spec 后
+/// （deactivate 重建中枢槽位时如此）；不能按固定字段表输出。
 fn compact_node(n: &Value) -> Value {
     let st = model::node_state(n);
-    let mut map = Map::new();
-    map.insert("id".into(), n.get("id").cloned().unwrap_or(Value::Null));
-    map.insert("label".into(), n.get("label").cloned().unwrap_or(Value::Null));
-    map.insert("status".into(), n.get("status").cloned().unwrap_or(Value::Null));
-    map.insert(
-        "type".into(),
-        Value::String(
-            n.get("type")
-                .and_then(Value::as_str)
-                .unwrap_or("port")
-                .to_string(),
-        ),
+    let mut view = match n.as_object() {
+        Some(map) => map.clone(),
+        None => Map::new(),
+    };
+    view.insert("impl".into(), Value::String(st.impl_level));
+    view.insert("verify".into(), normalized_verify(n));
+    view.insert(
+        "refs".into(),
+        Value::Array(st.refs.iter().map(|s| Value::String(s.clone())).collect()),
     );
-    if let Some(role) = n.get("role").and_then(Value::as_str) {
-        if !role.is_empty() {
-            map.insert("role".into(), Value::String(role.to_string()));
+
+    let mut out = Map::new();
+    for (key, value) in view {
+        if !is_empty_python_value(&value) {
+            out.insert(key, value);
         }
     }
-    map.insert("spec".into(), n.get("spec").cloned().unwrap_or(Value::Null));
-    if let Some(fp) = n.get("file_path").and_then(Value::as_str) {
-        if !fp.is_empty() {
-            map.insert("file_path".into(), Value::String(fp.to_string()));
+    if let Some(verify) = out.get("verify").and_then(Value::as_object) {
+        let date_empty = match verify.get("date") {
+            Some(Value::String(s)) => s.is_empty(),
+            Some(Value::Null) | None => true,
+            _ => false,
+        };
+        let level = verify.get("level").and_then(Value::as_str).unwrap_or("");
+        if date_empty && matches!(level, "" | "none") {
+            out.remove("verify");
         }
     }
-    map.insert("impl".into(), Value::String(st.impl_level));
+    Value::Object(out)
+}
+
+/// `_node_state` 中的 verify 归一化：字符串旧格式转对象，非法档位回落到 none。
+fn normalized_verify(n: &Value) -> Value {
+    let mut map = Map::new();
+    let (level, date) = match n.get("verify") {
+        Some(Value::String(s)) if model::VERIFY_LEVELS.contains(&s.as_str()) => (s.as_str(), ""),
+        Some(Value::Object(o)) => {
+            let level = o.get("level").and_then(Value::as_str).unwrap_or("");
+            if model::VERIFY_LEVELS.contains(&level) {
+                (level, o.get("date").and_then(Value::as_str).unwrap_or(""))
+            } else {
+                ("none", "")
+            }
+        }
+        _ => ("none", ""),
+    };
+    map.insert("level".into(), Value::String(level.to_string()));
+    map.insert("date".into(), Value::String(date.to_string()));
+    Value::Object(map)
+}
+
+/// Python `v not in ("", [], {}, None)` 的等价判断（false / 0 要保留）。
+fn is_empty_python_value(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(s) => s.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        _ => false,
+    }
+}
+
+/// Python `_public_edge`：原样保留边的键序，只隐去内部溯源字段。
+fn public_edge(edge: &Value) -> Value {
+    let mut map = match edge.as_object() {
+        Some(o) => o.clone(),
+        None => Map::new(),
+    };
+    map.remove("members");
+    map.remove("auto_contract");
     Value::Object(map)
 }
 
@@ -209,27 +264,20 @@ fn edge_pair(project: &Project, from: &str, to: &str) -> Value {
                     && e.get("to").and_then(Value::as_str) == Some(to)
             })
         });
-    let contract = found
-        .and_then(|e| e.get("contract"))
-        .cloned()
-        .unwrap_or(Value::String("TBD".into()));
+    if let Some(edge) = found {
+        return public_edge(edge);
+    }
     let mut map = Map::new();
     map.insert("from".into(), Value::String(from.to_string()));
     map.insert("to".into(), Value::String(to.to_string()));
-    map.insert("contract".into(), contract);
-    if let Some(kind) = found.and_then(|e| e.get("kind")).and_then(Value::as_str) {
-        if kind != "primary" {
-            map.insert("kind".into(), Value::String(kind.to_string()));
-        }
-    }
+    map.insert("contract".into(), Value::String("TBD".into()));
     Value::Object(map)
 }
 
-fn build_slice(project: &Project, focus_id: &str) -> Value {
+fn build_slice(project: &Project, focus_id: &str) -> (Value, String) {
     let mut upstream: Vec<Value> = Vec::new();
     let mut downstream: Vec<Value> = Vec::new();
     let mut neighbor_ids: Vec<String> = Vec::new();
-    let mut fog: Vec<Value> = Vec::new();
 
     if let Some(edges) = project.graph.get("edges").and_then(Value::as_array) {
         for e in edges {
@@ -259,16 +307,41 @@ fn build_slice(project: &Project, focus_id: &str) -> Value {
     neighbor_ids.sort();
     neighbor_ids.dedup();
 
+    // Python 的邻居列表包含 fog 节点；fog_backlog 是另一个独立的全作用域清单。
+    let hidden_neighbors = neighbor_ids.len().saturating_sub(FOCUS_NEIGHBOR_LIMIT);
+    let shown_neighbors: Vec<String> = neighbor_ids
+        .into_iter()
+        .take(FOCUS_NEIGHBOR_LIMIT)
+        .collect();
     let mut neighbors: Vec<Value> = Vec::new();
-    for id in &neighbor_ids {
+    for id in &shown_neighbors {
         if let Some(n) = node_by_id(project, id) {
-            if n.get("status").and_then(Value::as_str) == Some("fog") {
-                fog.push(compact_node(n));
-            } else {
-                neighbors.push(compact_node(n));
-            }
+            neighbors.push(compact_node(n));
         }
     }
+
+    // 对齐 Python：fog_nodes 收集整个当前作用域，而不是只收焦点邻居；默认最多 8 条。
+    let fog_nodes: Vec<&Value> = project
+        .nodes()
+        .into_iter()
+        .filter(|n| n.get("status").and_then(Value::as_str) == Some("fog"))
+        .collect();
+    let hidden_fog = fog_nodes.len().saturating_sub(FOCUS_FOG_LIMIT);
+    let fog: Vec<Value> = fog_nodes
+        .into_iter()
+        .take(FOCUS_FOG_LIMIT)
+        .map(|n| {
+            let mut map = Map::new();
+            map.insert("id".into(), n.get("id").cloned().unwrap_or(Value::Null));
+            map.insert("label".into(), n.get("label").cloned().unwrap_or(Value::Null));
+            Value::Object(map)
+        })
+        .collect();
+
+    let hidden_edges = upstream.len().saturating_sub(FOCUS_NEIGHBOR_LIMIT)
+        + downstream.len().saturating_sub(FOCUS_NEIGHBOR_LIMIT);
+    upstream.truncate(FOCUS_NEIGHBOR_LIMIT);
+    downstream.truncate(FOCUS_NEIGHBOR_LIMIT);
 
     let mut out = Map::new();
     out.insert(
@@ -285,8 +358,28 @@ fn build_slice(project: &Project, focus_id: &str) -> Value {
     out.insert("downstream_edges".into(), Value::Array(downstream));
     out.insert("neighbors".into(), Value::Array(neighbors));
     out.insert("fog_backlog".into(), Value::Array(fog));
-    Value::Object(out)
+
+    let mut bits: Vec<String> = Vec::new();
+    if hidden_neighbors > 0 {
+        bits.push(format!("{hidden_neighbors} 个相邻节点"));
+    }
+    if hidden_edges > 0 {
+        bits.push(format!("{hidden_edges} 条连线"));
+    }
+    if hidden_fog > 0 {
+        bits.push(format!("{hidden_fog} 个储备节点"));
+    }
+    let truncation = if bits.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "…（另有 {}未列入切片：arch focus --full 展开，或 arch export-ui 看全图）",
+            bits.join("、")
+        )
+    };
+    (Value::Object(out), truncation)
 }
+
 fn related_keys(project: &Project, focus_id: &str) -> Vec<String> {
     let mut keys: Vec<String> = vec![focus_id.to_string()];
     if let Some(edges) = project.graph.get("edges").and_then(Value::as_array) {
@@ -315,22 +408,33 @@ fn scopes_of(record: &Value) -> Vec<String> {
 }
 
 fn related_records(project: &Project, keys: &[String]) -> Vec<String> {
-    let scope_hit = |r: &Value| scopes_of(r).iter().any(|s| keys.iter().any(|k| k == s));
-    let mut out: Vec<String> = Vec::new();
-
-    let facts: Vec<&Value> = project
-        .records_array("facts")
-        .into_iter()
-        .filter(|f| !views::is_global(f) && scope_hit(f) && !is_superseded(project, f))
+    let all_facts = project.records_array("facts");
+    let superseded = superseded_map(&all_facts);
+    let active: Vec<&Value> = all_facts
+        .iter()
+        .copied()
+        .filter(|f| {
+            let id = f.get("id").and_then(Value::as_str).unwrap_or("");
+            !superseded.contains_key(id)
+        })
         .collect();
-    if !facts.is_empty() {
-        out.push("事实：".to_string());
-        out.extend(facts.iter().map(|f| views::fact_line(f, true)));
-    }
+    let active_non_global = active.iter().filter(|f| !views::is_global(f)).count();
 
-    let graves: Vec<&Value> = project
-        .records_array("graveyard")
-        .into_iter()
+    let scope_hit = |r: &Value| {
+        scopes_of(r)
+            .iter()
+            .any(|s| keys.iter().any(|k| k == s))
+    };
+    let facts: Vec<&Value> = active
+        .iter()
+        .copied()
+        .filter(|f| !views::is_global(f) && scope_hit(f))
+        .collect();
+
+    let all_graves = project.records_array("graveyard");
+    let graves: Vec<&Value> = all_graves
+        .iter()
+        .copied()
         .filter(|g| {
             g.get("node")
                 .and_then(Value::as_str)
@@ -338,21 +442,108 @@ fn related_records(project: &Project, keys: &[String]) -> Vec<String> {
                 .unwrap_or(false)
         })
         .collect();
+
+    let open_all: Vec<&Value> = project
+        .records_array("open_items")
+        .into_iter()
+        .filter(|o| o.get("status").and_then(Value::as_str) != Some("resolved"))
+        .collect();
+    let opens: Vec<&Value> = open_all
+        .iter()
+        .copied()
+        .filter(|o| {
+            scope_hit(o)
+                || (views::is_global(o)
+                    && o.get("blocking").and_then(Value::as_bool).unwrap_or(false))
+        })
+        .collect();
+
+    let mut out: Vec<String> = Vec::new();
+    if !facts.is_empty() {
+        out.push("事实：".to_string());
+        out.extend(facts.iter().map(|f| views::fact_line(f, true)));
+    }
     if !graves.is_empty() {
         out.push("墓志（已废弃方案）：".to_string());
         out.extend(graves.iter().map(|g| views::grave_line(g)));
     }
-
-    let opens: Vec<&Value> = project
-        .records_array("open_items")
-        .into_iter()
-        .filter(|o| o.get("status").and_then(Value::as_str) != Some("resolved") && scope_hit(o))
-        .collect();
     if !opens.is_empty() {
         out.push("待办项：".to_string());
-        out.extend(opens.iter().map(|o| views::open_line(o)));
+        // Python: `sorted(opens, key=lambda o: not o.get("blocking"))`，卡开发项优先。
+        let mut ordered = opens.clone();
+        ordered.sort_by_key(|o| !o.get("blocking").and_then(Value::as_bool).unwrap_or(false));
+        out.extend(ordered.iter().map(|o| views::open_line(o)));
+    }
+    if out.is_empty() {
+        out.push("（没有与当前节点相关的事实、墓志或待办项）".to_string());
+    }
+
+    // 对齐 Python `_related_records` 的隐藏计数行：四类数量、类别文案与命令顺序固定，
+    // 命令相同则去重（例如节点事实和墓志都指向 `arch facts --all`）。
+    let hidden: [(usize, &str, &str); 4] = [
+        (active_non_global.saturating_sub(facts.len()), "条节点/阶段事实", "arch facts --all"),
+        (all_graves.len().saturating_sub(graves.len()), "条墓志", "arch facts --all"),
+        (open_all.len().saturating_sub(opens.len()), "条待办项", "arch open list"),
+        (superseded.len(), "条已被取代的事实", "arch facts --with-superseded"),
+    ];
+    let present: Vec<(usize, &str, &str)> = hidden
+        .into_iter()
+        .filter(|(count, _, _)| *count > 0)
+        .collect();
+    if !present.is_empty() {
+        let items: Vec<String> = present
+            .iter()
+            .map(|(count, what, _)| format!("{count} {what}"))
+            .collect();
+        let mut commands: Vec<&str> = Vec::new();
+        for (_, _, command) in &present {
+            if !commands.contains(command) {
+                commands.push(*command);
+            }
+        }
+        out.push(format!(
+            "另有 {} 未展开（{} 查看）。",
+            items.join("、"),
+            commands.join(" / ")
+        ));
+    }
+
+    let legacy_open = project
+        .records_array("legacy")
+        .iter()
+        .filter(|lg| lg.get("status").and_then(Value::as_str) != Some("resolved"))
+        .count();
+    if legacy_open > 0 {
+        out.push(legacy_hint(legacy_open));
     }
     out
+}
+
+/// `_superseded_ids` 的键集合：只要某条事实被引用为旧 id，就算被取代。
+fn superseded_map(facts: &[&Value]) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    for fact in facts {
+        let replacement = fact.get("id").and_then(Value::as_str).unwrap_or("");
+        if let Some(items) = fact.get("supersedes").and_then(Value::as_array) {
+            for old in items.iter().filter_map(Value::as_str) {
+                out.entry(old.to_string())
+                    .or_insert_with(|| replacement.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn legacy_hint(count: usize) -> String {
+    format!(
+        concat!(
+            "[LEGACY_RECORDS] 还有 {}",
+            " 条迁移原文待处理：arch legacy show 读下一条，按类型用 ",
+            "verify --scope / graveyard add / open add / set-node-state 记录（流程规则移到项目 AGENTS.md），",
+            "再 legacy resolve --id LG-xx --note \"拆为 ...\"；legacy list 为空才算迁移完成。"
+        ),
+        count
+    )
 }
 
 struct Candidate {

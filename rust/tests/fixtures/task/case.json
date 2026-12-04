@@ -1,0 +1,7 @@
+{
+  "limits": {
+    "max_retry": 3,
+    "chunk_mb": 8
+  },
+  "note": "weak-net benchmark"
+}

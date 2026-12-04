@@ -96,8 +96,20 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 // ---------- 本地日期 ----------
 
-#[cfg(windows)]
+/// 本地日期。`ARCH_TODAY` 只作为集成测试接缝：golden 里写死了 2026-12-02，
+/// 直接用系统时钟会让逐字节对拍在隔天必然失败。
 pub fn today() -> String {
+    if let Ok(raw) = std::env::var("ARCH_TODAY") {
+        let value = raw.trim();
+        if !value.is_empty() {
+            return value.to_string();
+        }
+    }
+    platform_today()
+}
+
+#[cfg(windows)]
+fn platform_today() -> String {
     #[repr(C)]
     struct SystemTime {
         year: u16,
@@ -127,7 +139,7 @@ pub fn today() -> String {
 }
 
 #[cfg(not(windows))]
-pub fn today() -> String {
+fn platform_today() -> String {
     // 非 Windows 先按 UTC 出日期；对拍机是 Windows，实际路径不会走到这里。
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -145,6 +157,92 @@ pub fn today() -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
     format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// 本地时间戳（`datetime.now().isoformat(timespec="seconds")` 等价）。
+/// `ARCH_NOW` 是测试接缝，用来生成与 Python golden 相同的时间。
+pub fn now_iso() -> String {
+    if let Ok(raw) = std::env::var("ARCH_NOW") {
+        let value = raw.trim();
+        if !value.is_empty() {
+            return value.to_string();
+        }
+    }
+    platform_now_iso()
+}
+
+/// migrate-records 快照标签用的本地紧凑时间：`YYYYMMDD-HHMMSS`。
+pub fn stamp() -> String {
+    if let Ok(raw) = std::env::var("ARCH_STAMP") {
+        let value = raw.trim();
+        if !value.is_empty() {
+            return value.to_string();
+        }
+    }
+    let head: String = now_iso().chars().take(19).collect();
+    let digits: String = head.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.len() >= 14 {
+        format!("{}-{}", &digits[..8], &digits[8..14])
+    } else {
+        head.replace("-", "").replace(":", "").replace("T", "")
+    }
+}
+
+#[cfg(windows)]
+fn platform_now_iso() -> String {
+    #[repr(C)]
+    struct SystemTime {
+        year: u16,
+        month: u16,
+        day_of_week: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        milliseconds: u16,
+    }
+    extern "system" {
+        fn GetLocalTime(st: *mut SystemTime);
+    }
+    let mut st = SystemTime {
+        year: 0,
+        month: 0,
+        day_of_week: 0,
+        day: 0,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        milliseconds: 0,
+    };
+    unsafe { GetLocalTime(&mut st) };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        st.year, st.month, st.day, st.hour, st.minute, st.second
+    )
+}
+
+#[cfg(not(windows))]
+fn platform_now_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86_400);
+    let sod = secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}",
+        sod / 3600, (sod % 3600) / 60, sod % 60
+    )
 }
 
 // ---------- 读取与默认结构 ----------
@@ -309,10 +407,9 @@ fn render_ground_truth(rec: &Value) -> String {
         }
     }
     groups.sort_by(|a, b| a.0.cmp(&b.0));
-    if groups.is_empty() && superseded_by.is_empty() {
+    if groups.is_empty() {
         out.push("暂无记录。".to_string());
         out.push(String::new());
-        return out.join("\n");
     }
     for (scope, items) in groups {
         out.push(format!("## 作用域 · {scope}"));
@@ -344,6 +441,7 @@ fn render_ground_truth(rec: &Value) -> String {
         }
         out.push(String::new());
     }
+    out.extend(render_legacy(rec, GT_FILE));
     out.join("\n")
 }
 
@@ -353,10 +451,9 @@ fn render_graveyard(rec: &Value) -> String {
     if items.is_empty() {
         out.push("暂无记录。".to_string());
         out.push(String::new());
-        return out.join("\n");
     }
-    for g in items {
-        out.push(views::grave_line(&g));
+    for g in &items {
+        out.push(views::grave_line(g));
         let id = g.get("id").and_then(Value::as_str).unwrap_or("");
         let date = g.get("date").and_then(Value::as_str).unwrap_or("");
         out.push(format!("  - {id} · {date}"));
@@ -366,7 +463,10 @@ fn render_graveyard(rec: &Value) -> String {
             }
         }
     }
-    out.push(String::new());
+    if !items.is_empty() {
+        out.push(String::new());
+    }
+    out.extend(render_legacy(rec, GY_FILE));
     out.join("\n")
 }
 
@@ -433,6 +533,7 @@ fn render_open_items(rec: &Value) -> String {
         .filter(|o| o.get("status").and_then(Value::as_str) == Some("resolved"))
         .collect();
     if resolved.is_empty() {
+        out.extend(render_legacy(rec, OPEN_FILE));
         return out.join("\n");
     }
     out.push("## 已解决".to_string());
@@ -452,7 +553,33 @@ fn render_open_items(rec: &Value) -> String {
         }
     }
     out.push(String::new());
+    out.extend(render_legacy(rec, OPEN_FILE));
     out.join("\n")
+}
+
+fn render_legacy(rec: &Value, source: &str) -> Vec<String> {
+    let legacy_items = list(rec, "legacy");
+    let items: Vec<&Value> = legacy_items
+        .iter()
+        .filter(|lg| {
+            lg.get("source").and_then(Value::as_str) == Some(source)
+                && lg.get("status").and_then(Value::as_str) != Some("resolved")
+        })
+        .collect();
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![
+        "## 未分类遗留记录（待人工处理：arch legacy list / legacy show / legacy resolve）".to_string(),
+        String::new(),
+    ];
+    for lg in items {
+        out.push(format!("### {}", lg.get("id").and_then(Value::as_str).unwrap_or("")));
+        out.push(String::new());
+        out.push(lg.get("text").and_then(Value::as_str).unwrap_or("").to_string());
+        out.push(String::new());
+    }
+    out
 }
 
 pub fn render_all(rec: &Value) -> Vec<(&'static str, String)> {

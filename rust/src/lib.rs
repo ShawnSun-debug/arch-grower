@@ -18,6 +18,7 @@ pub mod views;
 pub mod mcp;
 
 pub mod records_ops;
+pub mod refs;
 
 pub mod lifecycle;
 

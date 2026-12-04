@@ -1,6 +1,6 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, focus, lifecycle, model::Project, ops, state, views};
+use arch_grower::{dashboard, focus, lifecycle, model::Project, ops, records_ops, state, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -76,6 +76,15 @@ where
         },
         Err(code) => code,
     }
+}
+
+fn require_advanced(project: &Project, command: &str) -> Result<(), String> {
+    if project.mode() != "basic" {
+        return Ok(());
+    }
+    Err(format!(
+        "[ADVANCED_MODE_REQUIRED] `{command}` 属于 advanced 模式，当前项目处于 basic 模式（只走流水线最小路径）。JIT 指令：先确认最小路径确实不够用，并征得用户同意后运行 arch config --mode advanced（MCP：arch_config mode=advanced），再重试。"
+    ))
 }
 
 fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
@@ -193,6 +202,108 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("export-task") => {
+            let node = take_option(&mut args, "--node").unwrap_or_default();
+            let scope = take_option(&mut args, "--in").unwrap_or_default();
+            let full = take_flag(&mut args, "--full");
+            let force = take_flag(&mut args, "--force");
+            match open_project(state_dir) {
+                Ok(project) => match records_ops::export_task(&project, &node, &scope, full, force) {
+                    Ok(text) => {
+                        println!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("ERROR: {msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(code) => code,
+            }
+        }
+        Some("migrate-records") => match open_project(state_dir) {
+            Ok(project) => match require_advanced(&project, "migrate-records")
+                .and_then(|_| records_ops::migrate_records(&project))
+            {
+                Ok(text) => {
+                    println!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(msg) => {
+                    eprintln!("ERROR: {msg}");
+                    ExitCode::FAILURE
+                }
+            },
+            Err(code) => code,
+        },
+        Some("rescope") => {
+            let id = take_option(&mut args, "--id");
+            let scopes = take_multi(&mut args, "--scope");
+            match (id, open_project(state_dir)) {
+                (Some(id), Ok(project)) => match require_advanced(&project, "rescope")
+                    .and_then(|_| records_ops::rescope(&project, &id, &scopes))
+                {
+                    Ok(text) => {
+                        println!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("ERROR: {msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                (None, _) => {
+                    eprintln!("ERROR: 需要 --id 和至少一个 --scope。");
+                    ExitCode::FAILURE
+                }
+                (_, Err(code)) => code,
+            }
+        }
+        Some("legacy") => {
+            let action = args.get(1).cloned().unwrap_or_default();
+            let all = take_flag(&mut args, "--all");
+            let id = take_option(&mut args, "--id").unwrap_or_default();
+            let note = take_option(&mut args, "--note").unwrap_or_default();
+            match open_project(state_dir) {
+                Ok(project) => match require_advanced(&project, "legacy")
+                    .and_then(|_| records_ops::legacy(&project, &action, &id, &note, all))
+                {
+                    Ok(text) => {
+                        println!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("ERROR: {msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(code) => code,
+            }
+        }
+        Some("ground") => {
+            let source_type = take_option(&mut args, "--type").unwrap_or_default();
+            let source = take_option(&mut args, "--source").unwrap_or_default();
+            let note = take_option(&mut args, "--note").unwrap_or_default();
+            let allowed = ["human_verify", "doc_ref", "probe_cmd", "code_ref"];
+            if !allowed.contains(&source_type.as_str()) || source.is_empty() {
+                eprintln!("ERROR: ground 需要合法的 --type（human_verify / doc_ref / probe_cmd / code_ref）和 --source。");
+                return ExitCode::FAILURE;
+            }
+            match open_project(state_dir) {
+                Ok(project) => match records_ops::ground(&project, &source_type, &source, &note) {
+                    Ok(text) => {
+                        println!("{text}");
+                        ExitCode::SUCCESS
+                    }
+                    Err(msg) => {
+                        eprintln!("ERROR: {msg}");
+                        ExitCode::FAILURE
+                    }
+                },
+                Err(code) => code,
+            }
+        }
+
         Some("config") => {
             let mode = take_option(&mut args, "--mode");
             let preset = take_option(&mut args, "--preset");

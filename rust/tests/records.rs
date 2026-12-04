@@ -24,6 +24,8 @@ fn copy_dir(src: &Path, dst: &Path) {
 }
 
 fn fresh_copy(name: &str) -> PathBuf {
+    // golden 的登记/解决日期固定为 2026-12-02，测试也用同一日期。
+    std::env::set_var("ARCH_TODAY", "2026-12-02");
     let dst = std::env::temp_dir().join(format!("arch-rs-records-{name}"));
     let _ = std::fs::remove_dir_all(&dst);
     copy_dir(&root().join("fixtures").join("ops-init"), &dst);

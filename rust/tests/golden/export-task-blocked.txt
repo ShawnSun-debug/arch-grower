@@ -1,0 +1,3 @@
+ERROR: 节点 'entry_input' 还有未决的阻塞问题，先对齐需求再派活：
+  - OI-01：服务端是否需要保存每个分片的校验和？
+JIT 指令：用 arch open resolve --id <ID> --resolution <结论> 结案（结论会同时沉淀为同作用域的事实）。确认这些阻塞与本次任务无关时，加 --force 强行导出。

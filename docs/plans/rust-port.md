@@ -48,7 +48,10 @@
   - 完成 `deactivate` / `activate` / `commit-node` / `reset-node` / `apply-receipt` / `sync-manual`：旁路缝合、焦点重连、回执与墓志写路径；17 个用例、85 个状态文件字节一致（focus 段 5 处差异待修，见下）。
   - 完成 `config` / `facts` / `open list` 与 `set-edge-contract` / `set-node-state`；新增测试 36→53。
   - **MCP stdio 服务端**：`arch-grower mcp` 提供 34 个工具的 `tools/list`（schema 由 Python 版 `TOOLS` 直接导出内嵌，逐字段一致）与 `tools/call` 转发；未移植工具返回 `[NOT_PORTED]`。插件已改为优先调用二进制（配置 `engineBinary` → `ARCH_GROWER_BIN` → `<state>/scripts/arch-grower.exe`），找不到再回退 Python 脚本；插件 22 个测试全绿。
-  - 待办：`focus.rs` 的 fog_backlog 作用域、墓志提示行、`compact_node` 字段顺序（修好后把 `tests/lifecycle.rs` 的 `FOCUS_PARITY` 打开）；`patch` 依赖 GraphTx 批量原语，单独任务；`rescope` / `legacy` / `meta` / `fold` / `promote` / `unfold` / `doctor` / `fork` 尚未移植；`mcp` 的未移植工具仍是 `[NOT_PORTED]`。
+  - 完成 `focus` 对拍收尾：`fog_backlog` 改收整个作用域并只输出 `id`/`label`；相关记录补全「另有 N 条…未展开」四类汇总；`compact_node` 改为保留节点原键序（修正 role 在前/在后随来源变化的差异）。`tests/lifecycle.rs` 的 `FOCUS_PARITY` 已打开，17 个生命周期用例整段 stdout 与 Python 逐字节一致。
+  - 完成测试日期接缝：`records::today()` 支持 `ARCH_TODAY`，records / verify / lifecycle 的固定日期 golden 不再随系统时钟漂移；全量 53 个 Rust 测试通过。
+  - 完成记录类命令：`rescope` / `legacy list|show|resolve` / `ground` / `migrate-records`（含旧 md 切块、幂等导入与 legacy 渲染）/ `export-task`（含 `refs.py` 的 Markdown/JSON 引用解析、阻塞项与引用预算）。8 个新对拍用例覆盖 stdout、records.json、三份 md、grounding.json，以及 export-task 的阻塞、引用预算、global 预算和未迁移分支；MCP 对应工具已转正，advanced 命令的 CLI 拒绝文案与 Python 一致；全量 61 个 Rust 测试通过。
+  - 待办：`patch` 依赖 GraphTx 批量原语，单独任务；`meta` / `fold` / `promote` / `unfold` / `doctor` / `fork` 尚未移植；export-task 的 `--in` 子系统作用域要等 subsystem 打通；其余未移植 MCP 工具仍是 `[NOT_PORTED]`。
 - **P2 起**：`kernel`/`invariants`/`*_ops` 与写接口。
 
 ## 非目标
@@ -78,6 +81,8 @@ arch-grower serve [--port N]  # 本地看板 HTTP，替换 serve.py
 | `invariants` | `invariants.py` | I1–I11 |
 | `ops::{graph,record,fold,patch}` | 同名 `*_ops.py` | 各命令实现 |
 | `views` | `views.py` | `status`/`focus` 等只读输出 |
+| `records_ops` | `record_ops.py` / `migration.py` / `views.py::op_export_task` | `rescope` / `legacy` / `ground` / `migrate-records` / `export-task` |
+| `refs` | `refs.py` | Markdown 章节与 JSON 指针引用解析 |
 | `shadow` | `common.py` 的影子 git 部分 | 首版仍 spawn `git`，接口留好以便换 gix |
 | `cli` | `arch_cli.py` | 参数解析（手写，对齐 argparse 的宽松风格） |
 | `mcp` | `arch_mcp.py` | 工具 schema 与现有 `tools/list` 逐字段一致 |

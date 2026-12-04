@@ -1,0 +1,1 @@
+GT-01 的作用域已经是 core_transform。

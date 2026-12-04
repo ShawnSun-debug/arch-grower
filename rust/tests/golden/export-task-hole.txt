@@ -1,0 +1,1 @@
+ERROR: 节点 'core_transform' 仍处于 '?' 待定状态，请先通过 collapse 确定节点规范后再导出编码任务。

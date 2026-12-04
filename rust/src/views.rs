@@ -208,8 +208,10 @@ fn subtree_depth(project: &Project) -> i64 {
 }
 
 pub fn is_global(record: &Value) -> bool {
+    // Python `_is_global`: `"global" in (record.get("scope") or ["global"])`。
+    // 缺省 scope 与空数组都按 global 处理，否则空作用域事实会从 focus 中漏掉。
     match record.get("scope").and_then(Value::as_array) {
-        Some(scopes) => scopes.iter().any(|s| s.as_str() == Some("global")),
+        Some(scopes) => scopes.is_empty() || scopes.iter().any(|s| s.as_str() == Some("global")),
         None => true,
     }
 }

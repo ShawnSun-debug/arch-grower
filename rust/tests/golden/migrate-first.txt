@@ -1,0 +1,19 @@
+已迁移到 C:\Users\charl\AppData\Local\Temp\arch-migrate-py\records.json（迁移前快照：pre-migrate-records-20261202-123456）：
+原文切为 5 条待处理记录（跳过重复 0 条），现共 5 条待处理。原文一字不改地保存在 records.json，处理完前仍显示在生成的 md 里。
+ground_truth.md / graveyard.md / open_items.md 现由工具生成，不要再手改。
+[LEGACY_RECORDS] JIT 指令：现在逐条处理这 5 条记录。
+迁移旧项目：逐条处理待处理记录（LG-xx），一次处理一条。
+1. arch legacy show 显示下一条原文、来源文件和所在标题（或 --id LG-xx 指定）。
+2. 判断内容类型并记录，一条原文可以拆成多条：
+   - 决策与硬约束 → arch verify --fact --constraint --scope <节点ID或阶段名> [--source 证据路径]
+     只有对所有节点都成立才省略 --scope（即 global）；与已有事实矛盾或更新它时加 --supersedes GT-xx。
+     改写用户确认过的约束时保持原意，不要加减条件。
+   - 废弃方案 → arch graveyard add --node <节点ID> --scheme <方案> --reason <原因>
+   - 待实测 / 待调研 / 待决策 → arch open add --question --scope <节点> [--blocking]
+      kind 选 device_test | research | decision，owner 选 user | agent
+   - 实现进度、验证程度、文档引用、实现文件 → arch set-node-state --node <节点ID> --impl/--verify/--add-ref/--file-path
+   - 流程规则（怎么提交、怎么评审等）→ 移到项目的 AGENTS.md，不进 arch 记录
+   - 调查过程 → 只把结论记为事实，用 --source 指向证据，不抄过程
+   - 过时、重复或无用 → 不记录
+3. arch legacy resolve --id LG-xx --note "拆为 GT-12、OI-03"（不记录的写明原因，如“过时：已被 GT-08 取代”）。
+4. arch legacy list 为空才算迁移完成。原文始终保留在 records.json，可用 legacy list --all / legacy show --id 对照。

@@ -1,0 +1,10 @@
+{
+  "sources": [
+    {
+      "type": "doc_ref",
+      "source": "docs/bench/weak-net.md",
+      "note": "弱网基准数据",
+      "added_at": "2026-12-02T12:34:56"
+    }
+  ]
+}

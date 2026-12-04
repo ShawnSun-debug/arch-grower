@@ -1,0 +1,6 @@
+[LG-01] 来自 ground_truth.md（待处理共 5 条）
+
+- [GT-01] 4G 弱网实测：8MB 分片重传 12s 完成 -> 架构约束：单分片不得超过 8MB
+  - 来源：docs/bench/weak-net.md
+
+处理：按类型用 verify --scope [--supersedes] / graveyard add / open add / set-node-state 记录，流程规则移到项目 AGENTS.md，无用的不记；然后 arch legacy resolve --id LG-01 --note "拆为 ..."（完整步骤：arch legacy list）。

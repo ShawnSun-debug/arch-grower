@@ -1,0 +1,2 @@
+已把 GT-01 的作用域从 entry_input 改为 core_transform。
+global 事实现为 0 / 3000 字符。

@@ -1,0 +1,59 @@
+{
+  "worker_instruction": "你是独立的实现子代理。严格仅实现以下单节点契约：1) 采用 Port/Adapter 分离易变外部接口；2) 按主代理给定的变更范围和项目规则验证上下游契约；3) 若 type=='reality_gate'，按项目要求验证真实环境约束；4) 按主代理给定的快照安排处理 commit-node，并返回 <=3 行结果摘要。",
+  "target_node": {
+    "id": "entry_input",
+    "label": "分片上传器",
+    "status": "solid",
+    "type": "port",
+    "spec": "把文件切成多块同时下载，断了能接着下。分片大小自适应，失败重试三次。客户端与服务端各存一份进度。",
+    "file_path": "rust/src/lib.rs",
+    "last_tag": "",
+    "impl": "built",
+    "verify": {
+      "level": "unit",
+      "date": "2026-12-02"
+    },
+    "refs": [
+      "rust/tests/fixtures/task/guide.md#接口",
+      "rust/tests/fixtures/task/case.json#limits.max_retry"
+    ]
+  },
+  "input_contracts": [],
+  "output_contracts": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "TBD"
+    }
+  ],
+  "global_ground_truth": "<!-- arch-grower：本文件由 .arch/records.json 生成，请勿手改；用 arch verify / open / rescope / legacy 等命令维护 -->\n# 已验证现实事实与硬约束 (Ground Truth)\n\n## 作用域 · entry_input\n\n- [GT-01] 4G 弱网实测：8MB 分片重传 12s 完成 -> 架构约束：单分片不得超过 8MB，否则重传成本过高\n  - 来源：docs/bench/weak-net.md · 日期：2026-12-02",
+  "global_graveyard": "<!-- arch-grower：本文件由 .arch/records.json 生成，请勿手改；用 arch verify / open / rescope / legacy 等命令维护 -->\n# 废弃分支与踩坑记录 (Graveyard)\n\n- ❌ [节点 final_output / ? 最终输出与动作] 废弃原因：先做单文件续传，多文件并发下一版再考虑\n  - GY-01 · 2026-12-02",
+  "records_hint": "[RECORDS_NOT_MIGRATED] 本项目的 ground_truth.md / graveyard.md 还是旧格式，focus 与 export-task 会全文拼接。征得用户同意后运行 arch migrate-records：原文会切块存为待处理记录，再按 SKILL.md「迁移旧项目」逐条分类，之后 focus 只带与当前节点相关的内容。",
+  "ref_sections": [
+    {
+      "ref": "rust/tests/fixtures/task/guide.md#接口",
+      "content": "## 接口\n\n上传接口必须支持分片续传和幂等重试。\n\n### 错误码\n- 409 表示分片校验失败，客户端应重试该片。"
+    },
+    {
+      "ref": "rust/tests/fixtures/task/case.json#limits.max_retry",
+      "content": "3"
+    }
+  ],
+  "ref_budget": {
+    "inlined_chars": 60,
+    "limit": 30000
+  },
+  "receipt": {
+    "说明": "实现完成后把本模板填好另存为一份 JSON，运行 arch apply-receipt <该文件>；证据不符会被整体拒收",
+    "node": "entry_input",
+    "impl": "built",
+    "verify": "unit",
+    "files": [
+      "<实现文件的相对路径>"
+    ],
+    "tests": [
+      "<测试文件>::<测试函数名>"
+    ],
+    "notes": ""
+  }
+}
