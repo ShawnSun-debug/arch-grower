@@ -36,6 +36,13 @@ export function ArchPanel(): JSX.Element {
     void recheck()
   }, [recheck])
 
+  // 初始化后插件会自动拉起服务；面板不要要求用户自己刷新或敲命令。
+  useEffect(() => {
+    if (state === 'up') return
+    const timer = setTimeout(() => void recheck(), 2500)
+    return () => clearTimeout(timer)
+  }, [state, recheck])
+
   const save = useCallback(() => {
     const next = draft.trim() || DEFAULT_URL
     localStorage.setItem(STORAGE_KEY, next)
@@ -67,12 +74,12 @@ export function ArchPanel(): JSX.Element {
 
       {state === 'down' && (
         <div style={{ padding: 12, lineHeight: 1.7 }}>
-          <p style={{ margin: '0 0 8px' }}>没连上看板服务。在项目根目录启动它：</p>
-          <pre style={{ margin: '0 0 8px', padding: 8, borderRadius: 6, overflowX: 'auto' }}>
-            python .arch/scripts/arch_cli.py serve
-          </pre>
-          <p style={{ margin: 0, opacity: 0.75 }}>
-            也可以继续用工具推进架构——面板只是看图的窗口，不是必需品。
+          <p style={{ margin: '0 0 8px' }}>看板还没就绪。插件会在项目初始化后自动启动自带的 Rust 服务。</p>
+          <p style={{ margin: '0 0 8px', opacity: 0.8 }}>
+            请先确认项目已通过 `arch_init` 初始化。若持续失败，具体启动错误见 DSH 日志；也可以检查下方地址或点击“重试”。
+          </p>
+          <p style={{ margin: 0, opacity: 0.65 }}>
+            归档工具本身不依赖看板——面板只是可选的架构视图。
           </p>
         </div>
       )}

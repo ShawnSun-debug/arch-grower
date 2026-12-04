@@ -20,6 +20,10 @@
     "./tools": {
       "types": "./lib/tools.d.ts",
       "import": "./lib/tools.js"
+    },
+    "./dashboard": {
+      "types": "./lib/dashboard.d.ts",
+      "import": "./lib/dashboard.js"
     }
   },
   "files": [

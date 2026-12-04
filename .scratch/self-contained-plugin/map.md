@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [04 自动看板](issues/04-auto-serve-panel.md)
+- [05 fold 子系统](issues/05-fold-subsystems.md)
 
 ## Fog
 

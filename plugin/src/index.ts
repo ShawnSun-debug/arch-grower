@@ -1,7 +1,15 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 
-import { createCaller, resolveProjectDir, toCliArgs, type ArchCaller } from './engine.js'
+import { DashboardServer } from './dashboard.js'
+import {
+  createCaller,
+  engineBinary,
+  resolveProjectDir,
+  resolveStateDir,
+  toCliArgs,
+  type ArchCaller,
+} from './engine.js'
 import { registerSkills } from './skills.js'
 import { createEngineTools, mcpParametersToDsh } from './tools.js'
 
@@ -21,6 +29,8 @@ export interface Config {
   python?: string
   /** 显式覆盖 Rust 引擎路径，优先于插件自带二进制。 */
   engineBinary?: string
+  /** 自动看板端口，默认 8765；面板地址可手动覆盖。 */
+  dashboardPort?: number
 }
 
 interface ToolSpec {
@@ -217,7 +227,31 @@ export function createWriteTools(caller: ArchCaller): ToolSpec[] {
 export function apply(ctx: Context, config: Config = {}): void {
   const projectDir = resolveProjectDir(config.projectDir)
   const python = config.python?.trim() || 'python'
-  const caller = createCaller(projectDir, python, config.engineBinary?.trim() || null, undefined, toCliArgs)
+  const stateDir = resolveStateDir(projectDir)
+  const binary = config.engineBinary?.trim() || engineBinary(stateDir)
+  const dashboard = new DashboardServer({
+    projectDir,
+    stateDir,
+    binary,
+    port: config.dashboardPort,
+  })
+  const baseCaller = createCaller(projectDir, python, binary, undefined, toCliArgs)
+  // 初始化成功后启动看板；失败不把已成功的初始化伪装成失败，而是把真实错误交给 agent。
+  const caller: ArchCaller = {
+    call: async (tool, args) => {
+      const result = await baseCaller.call(tool, args)
+      if (tool === 'arch_init') {
+        const dashboardResult = await dashboard.ensureStarted()
+        if (!dashboardResult.ready) {
+          return { content: `${result.content}\n\n[DASHBOARD] ${dashboardResult.error ?? '看板未能启动。'}` }
+        }
+      }
+      return result
+    },
+    close: () => baseCaller.close?.(),
+  }
+  // 已初始化项目在插件加载时就启动看板；未初始化时这里只返回内部状态，不写盘。
+  void dashboard.ensureStarted()
 
   for (const tool of createEngineTools(caller)) {
     ctx.effect(() =>
@@ -233,5 +267,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   // 随包分发的两个技能在插件加载时注册，装完插件技能列表里就有，不必再手工同步。
   ctx.effect(() => registerSkills(ctx))
   // 常驻进程随插件生命周期回收；CLI 回退没有 close，可选。
-  ctx.effect(() => () => caller.close?.())
+  ctx.effect(() => () => {
+    caller.close?.()
+    void dashboard.stop()
+  })
 }
