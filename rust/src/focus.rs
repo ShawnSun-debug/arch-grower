@@ -213,7 +213,9 @@ pub fn focus_scoped(project: &Project, node: Option<&str>, scope: &str) -> Strin
     } else {
         out.push("按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：".to_string());
         for (i, c) in candidates.iter().take(3).enumerate() {
-            out.push(format!("  {}. {}「{}」", i + 1, model::node_id(c), c.get("label").and_then(Value::as_str).unwrap_or("")));
+            let marks: Vec<&str> = SPEC_MARKS.iter().copied().filter(|m| c.get("spec").and_then(Value::as_str).unwrap_or("").contains(m)).collect();
+            let suffix = if marks.is_empty() { String::new() } else { format!("（未决词：{}）", marks.join("、")) };
+            out.push(format!("  {}. {}「{}」{}", i + 1, model::node_id(c), c.get("label").and_then(Value::as_str).unwrap_or(""), suffix));
         }
         out.push(format!("建议先讨论 '{}'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。", model::node_id(candidates[0])));
     }

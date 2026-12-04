@@ -1,0 +1,70 @@
+已将节点 'core_transform' 升级为 pipeline 子系统超级节点（快照 promote-core_transform-s04），内部生成 3 个待定空洞，外层连线已保留为边界端口。
+后续可用 --in core_transform 在该子系统内部演进。
+
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+promote golden
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前作用域: root › core_transform [topology: pipeline · depth 1/2 · preset: standard] ===
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 4,
+  "focus_node": {
+    "id": "core_transform_in",
+    "label": "? 子系统输入边界",
+    "status": "hole",
+    "type": "port",
+    "spec": "待定义子系统的入口适配与协议解包",
+    "role": "entry",
+    "impl": "planned"
+  },
+  "upstream_edges": [],
+  "downstream_edges": [
+    {
+      "from": "core_transform_in",
+      "to": "core_transform_core",
+      "contract": "TBD"
+    }
+  ],
+  "neighbors": [
+    {
+      "id": "core_transform_core",
+      "label": "? 子系统核心处理",
+      "status": "hole",
+      "type": "port",
+      "spec": "待定义子系统的内部核心逻辑",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": [],
+  "scope": "core_transform",
+  "scope_path": [
+    "core_transform"
+  ],
+  "boundary_in": [
+    {
+      "from": "entry_input",
+      "to": "core_transform",
+      "contract": "TBD"
+    }
+  ],
+  "boundary_out": [
+    {
+      "from": "core_transform",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ]
+}
+=== 相关记录（作用域：core_transform, core_transform_core, core_transform_in）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：
+  1. core_transform_in「? 子系统输入边界」（未决词：待定、待定义）
+  2. core_transform_core「? 子系统核心处理」（未决词：待定、待定义）
+  3. core_transform_out「? 子系统输出边界」（未决词：待定、待定义）
+建议先讨论 'core_transform_in'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。

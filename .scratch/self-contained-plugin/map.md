@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [06 promote 子系统](issues/06-promote-subsystems.md)
+- [07 unfold 展开](issues/07-unfold-subsystems.md)
 
 ## Fog
 

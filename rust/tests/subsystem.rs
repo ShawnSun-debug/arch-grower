@@ -323,3 +323,128 @@ fn focus_in_folded_subsystem_matches_python() {
     let out = arch_grower::focus::focus_scoped(&project, None, "proc");
     assert_eq!(format!("{out}\n"), golden("focus-in-fold.txt"));
 }
+
+#[test]
+fn promote_matches_python_bytes_and_output() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("ops-init", "promote");
+    std::fs::write(dir.join("SEED.md"), "# 项目初始意图 (SEED)\n\npromote golden\n").unwrap();
+    for nid in ["entry_input", "final_output"] {
+        arch_grower::ops::collapse(
+            &dir,
+            &arch_grower::ops::CollapseArgs {
+                node: nid.into(),
+                label: Some(nid.into()),
+                spec: Some("一句话职责".into()),
+                file_path: None,
+                in_contract: None,
+                out_contract: None,
+                node_type: "port".into(),
+                stage: None,
+                role: None,
+                scope: String::new(),
+            },
+        )
+        .unwrap();
+    }
+    let project = Project::load(&dir).unwrap();
+    let out = subsystem::promote(
+        &project,
+        &subsystem::PromoteArgs {
+            node: "core_transform".into(),
+            topology: "pipeline".into(),
+            label: String::new(),
+            spec: String::new(),
+            scope: String::new(),
+        },
+    )
+    .unwrap();
+    assert_eq!(format!("{out}\n"), golden("promote-stdout.txt"));
+    assert_eq!(
+        std::fs::read(dir.join("graph.json")).unwrap(),
+        std::fs::read(tests_root().join("golden").join("promote-graph.json")).unwrap(),
+        "promote 后的 graph.json 与 Python 不一致"
+    );
+}
+
+fn collapse_node(dir: &std::path::Path, nid: &str) {
+    arch_grower::ops::collapse(
+        dir,
+        &arch_grower::ops::CollapseArgs {
+            node: nid.into(), label: Some(nid.into()), spec: Some("一句话职责".into()),
+            file_path: None, in_contract: None, out_contract: None,
+            node_type: "port".into(), stage: None, role: None, scope: String::new(),
+        },
+    ).unwrap();
+}
+
+#[test]
+fn promote_builds_star_and_ring_skeletons() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    for (topology, ids, hub, ports) in [
+        ("star", ["core_hub","spoke_a","spoke_b"], "core_hub", ("core_hub_hub","core_hub_hub")),
+        ("ring", ["perceive","decide","act"], "decide", ("decide_perceive","decide_act")),
+    ] {
+        let dir = std::env::temp_dir().join(format!("arch-rs-promote-{topology}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        arch_grower::ops::init(&dir, &dir, &arch_grower::ops::InitArgs { seed: "promote topology".into(), preset: "standard".into(), topology: topology.into(), mode: "advanced".into() }).unwrap();
+        for nid in ids { collapse_node(&dir, nid); }
+        let project = Project::load(&dir).unwrap();
+        let out = subsystem::promote(&project, &subsystem::PromoteArgs {
+            node: hub.into(), topology: topology.into(), label: String::new(), spec: String::new(), scope: String::new(),
+        }).unwrap();
+        assert!(out.contains(&format!("升级为 {topology} 子系统")));
+        let graph = Project::load(&dir).unwrap().graph;
+        let node = graph["nodes"].as_array().unwrap().iter().find(|n| n["id"] == hub).unwrap();
+        assert_eq!(node["status"], "super_node");
+        assert_eq!(node["children"].as_array().unwrap().len(), 3);
+        assert_eq!(node["entry_children"][0], ports.0);
+        assert_eq!(node["exit_children"][0], ports.1);
+        assert_eq!(node["topology"], topology);
+    }
+}
+
+#[test]
+fn promote_rejects_fog_implemented_and_too_deep_nodes() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("ops-init", "promote-guards");
+    arch_grower::ops::add_node(&dir, &arch_grower::ops::AddNodeArgs {
+        id: "idea".into(), label: "想法".into(), spec: "一句话职责".into(), status: "fog".into(),
+        node_type: "port".into(), stage: String::new(), after: String::new(), before: String::new(),
+        contract: "TBD".into(), role: String::new(), edge_kind: String::new(), scope: String::new(),
+    }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let err = subsystem::promote(&project, &subsystem::PromoteArgs { node: "idea".into(), topology: String::new(), label: String::new(), spec: String::new(), scope: String::new() }).unwrap_err();
+    assert!(err.contains("储备区"), "{err}");
+
+    // lean preset max_depth=1：root 下升级会达到深度 1（允许），但在子系统内再 promote 会超限。
+    let dir2 = fresh_copy("ops-init", "promote-deep");
+    let cfg = std::fs::read_to_string(dir2.join("config.json")).unwrap().replace("\"max_depth\": 2", "\"max_depth\": 1");
+    std::fs::write(dir2.join("config.json"), cfg).unwrap();
+    collapse_node(&dir2, "core_transform");
+    let project = Project::load(&dir2).unwrap();
+    subsystem::promote(&project, &subsystem::PromoteArgs { node: "core_transform".into(), topology: "pipeline".into(), label: String::new(), spec: String::new(), scope: String::new() }).unwrap();
+    let project = Project::load(&dir2).unwrap();
+    let err = subsystem::promote(&project, &subsystem::PromoteArgs { node: "core_transform_core".into(), topology: "pipeline".into(), label: String::new(), spec: String::new(), scope: "core_transform".into() }).unwrap_err();
+    assert!(err.contains("MaxDepthError") || err.contains("嵌套深度"), "{err}");
+}
+
+#[test]
+fn promote_moves_bound_files_to_core_child() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("ops-init", "promote-files");
+    collapse_node(&dir, "core_transform");
+    let mut graph = Project::load(&dir).unwrap().graph;
+    let node = graph["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "core_transform").unwrap();
+    node["file_path"] = serde_json::json!("src/core.rs");
+    node["impl"] = serde_json::json!("planned");
+    arch_grower::state::write_json_atomic(&dir.join("graph.json"), &graph).unwrap();
+    let project = Project::load(&dir).unwrap();
+    subsystem::promote(&project, &subsystem::PromoteArgs { node: "core_transform".into(), topology: "pipeline".into(), label: String::new(), spec: String::new(), scope: String::new() }).unwrap();
+    let graph = Project::load(&dir).unwrap().graph;
+    let node = graph["nodes"].as_array().unwrap().iter().find(|n| n["id"] == "core_transform").unwrap();
+    assert!(node.get("file_path").is_none());
+    let core = node["children"].as_array().unwrap().iter().find(|c| c["id"] == "core_transform_core").unwrap();
+    assert_eq!(core["file_path"], "src/core.rs");
+}

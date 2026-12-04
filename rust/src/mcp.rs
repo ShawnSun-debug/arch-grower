@@ -147,6 +147,12 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
 }
 
 /// 工具名 → CLI 子命令前缀；`None` 表示尚未移植。
+///
+/// `arch_export_ir` 不在本表也不在 `assets/mcp_tools.json` 里：`export-ir`
+/// 目前只有 Python 引擎实现（`scripts/arch_engine/archify_ir.py`），本二进制
+/// 没有对应子命令。声明一个跑不通的工具比不声明更糟，故两边一并缺省。
+/// 移植 `export-ir` 子命令后，需同时补：本表映射 + `mcp_tools.json` 条目 +
+/// `tests/test_arch_cli.py` 的 Rust 侧断言。
 fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
     let base: &[&str] = match tool {
         "arch_status" => &["status"],

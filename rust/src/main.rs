@@ -202,6 +202,22 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("promote") => {
+            let promote_args = subsystem::PromoteArgs {
+                node: take_option(&mut args, "--node").unwrap_or_default(),
+                topology: take_option(&mut args, "--topology").unwrap_or_default(),
+                label: take_option(&mut args, "--label").unwrap_or_default(),
+                spec: take_option(&mut args, "--spec").unwrap_or_default(),
+                scope: take_option(&mut args, "--in").unwrap_or_default(),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match subsystem::promote(&project, &promote_args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("fold") => {
             let node_ids: Vec<String> = take_option(&mut args, "--nodes")
                 .unwrap_or_default()

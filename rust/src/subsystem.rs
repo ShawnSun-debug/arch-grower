@@ -315,3 +315,140 @@ fn infer_fold_topology(ids: &[String], inner: &[Value]) -> String {
     "pipeline".to_string()
 }
 
+fn keys_nodes(scope: &str) -> &'static str { if scope.is_empty() { "nodes" } else { "children" } }
+
+pub struct PromoteArgs {
+    pub node: String,
+    pub topology: String,
+    pub label: String,
+    pub spec: String,
+    pub scope: String,
+}
+
+fn starter_skeleton(prefix: &str, topology: &str, stage: &str) -> (Vec<Value>, Vec<Value>, Vec<String>, Vec<String>) {
+    fn mk(id: String, label: &str, spec: &str, stage: &str, role: &str) -> Value {
+        let mut node = Map::new();
+        node.insert("id".into(), json!(id));
+        node.insert("label".into(), json!(label));
+        node.insert("status".into(), json!("hole"));
+        node.insert("type".into(), json!("port"));
+        node.insert("spec".into(), json!(spec));
+        node.insert("file_path".into(), json!(""));
+        node.insert("last_tag".into(), json!(""));
+        if !stage.is_empty() { node.insert("stage".into(), json!(stage)); }
+        if !role.is_empty() { node.insert("role".into(), json!(role)); }
+        Value::Object(node)
+    }
+    fn edge(u: &str, v: &str, contract: &str, kind: Option<&str>) -> Value {
+        let mut e = Map::new();
+        e.insert("from".into(), json!(u)); e.insert("to".into(), json!(v)); e.insert("contract".into(), json!(contract));
+        if let Some(kind) = kind { e.insert("kind".into(), json!(kind)); }
+        Value::Object(e)
+    }
+    if topology == "star" {
+        let hub = format!("{prefix}_hub"); let a = format!("{prefix}_spoke_a"); let b = format!("{prefix}_spoke_b");
+        let children = vec![
+            mk(hub.clone(), "? 子系统中枢", "待定义子系统中心总线/路由器的协议与分发职责", stage, "hub"),
+            mk(a.clone(), "? 外围模块 A", "待定义接入子系统中枢的第一个模块", stage, "spoke"),
+            mk(b.clone(), "? 外围模块 B", "待定义接入子系统中枢的第二个模块", stage, "spoke"),
+        ];
+        let edges = vec![edge(&hub, &a, "TBD", Some("bidirectional")), edge(&hub, &b, "TBD", Some("bidirectional"))];
+        return (children, edges, vec![hub.clone()], vec![hub]);
+    }
+    if topology == "ring" {
+        let p = format!("{prefix}_perceive"); let d = format!("{prefix}_decide"); let a = format!("{prefix}_act");
+        let children = vec![
+            mk(p.clone(), "? 感知与输入边界", "待定义子系统循环每轮接收的观测或状态", stage, "entry"),
+            mk(d.clone(), "? 决策与推演核心", "待定义子系统循环内的决策与路由逻辑", stage, ""),
+            mk(a.clone(), "? 执行与状态更新", "待定义子系统循环内的动作执行与输出", stage, "exit"),
+        ];
+        let edges = vec![edge(&p, &d, "TBD", None), edge(&d, &a, "TBD", None), edge(&a, &p, "TBD (闭环反馈)", Some("feedback"))];
+        return (children, edges, vec![p], vec![a]);
+    }
+    let i = format!("{prefix}_in"); let c = format!("{prefix}_core"); let o = format!("{prefix}_out");
+    let children = vec![
+        mk(i.clone(), "? 子系统输入边界", "待定义子系统的入口适配与协议解包", stage, "entry"),
+        mk(c.clone(), "? 子系统核心处理", "待定义子系统的内部核心逻辑", stage, ""),
+        mk(o.clone(), "? 子系统输出边界", "待定义子系统的结果封装与出口交付", stage, "exit"),
+    ];
+    let edges = vec![edge(&i, &c, "TBD", None), edge(&c, &o, "TBD", None)];
+    (children, edges, vec![i], vec![o])
+}
+
+pub fn promote(project: &Project, args: &PromoteArgs) -> Result<String, String> {
+    let mut graph = project.graph.clone();
+    let all_before = all_ids(&graph);
+    let container = resolve(&mut graph, &args.scope)?;
+    let nodes = container_nodes(container, &args.scope).to_vec();
+    let Some(node_index) = nodes.iter().position(|n| text(n, "id") == args.node) else { return Err(format!("节点 '{}' 不存在。", args.node)); };
+    let node = &nodes[node_index];
+    if text(node, "status") == "super_node" { return Err(format!("节点 '{}' 是折叠后的超级节点，不能直接执行该操作。", args.node)); }
+    if text(node, "status") == "fog" { return Err(format!("节点 '{}' 处于储备区 (fog)，请先 activate 激活后再升级为子系统。", args.node)); }
+    let state = crate::model::node_state(node);
+    if state.impl_level != "planned" {
+        let bound = if state.files.is_empty() { String::new() } else { format!("，已绑定文件：{}", state.files.join(", ")) };
+        return Err(format!("节点 '{}' 已有实现（impl={}{bound}），升级为子系统后这些实现记录将无处挂载。\nJIT 指令：先向用户确认拆分方案；若确认重新拆解，请先 arch reset-node --node {} --reason \"拆分为子系统\" 记录原实现，再 promote（已绑定文件会转到子系统的核心子节点上），之后在子系统内用 commit-node 重新绑定到对应子节点。", args.node, state.impl_level, args.node));
+    }
+    let depth = if args.scope.is_empty() { 0 } else { 1 };
+    let max_depth = project.config_i64("max_depth");
+    if depth + 1 > max_depth { return Err(format!("[MaxDepthError] 升级为子系统后嵌套深度将达到 {}，超过项目 preset 上限 ({max_depth})。\nJIT 指令：若确需更深层级，请先与用户确认后运行 arch config --max-depth {}。", depth + 1, depth + 1)); }
+    let topology = if args.topology.trim().is_empty() {
+        project.config.get("default_topology").and_then(Value::as_str).unwrap_or("pipeline").to_string()
+    } else { args.topology.trim().to_string() };
+    if !TOPOLOGIES.contains(&topology.as_str()) { return Err(format!("未知拓扑 '{topology}'。可选：pipeline / star / ring。")); }
+    let stage = text(node, "stage").to_string();
+    let (children, inner_edges, entry, exit) = starter_skeleton(&args.node, &topology, &stage);
+    let all = all_before;
+    let collisions: Vec<String> = children.iter().map(|c| text(c, "id").to_string()).filter(|id| all.contains(id)).collect();
+    if !collisions.is_empty() { return Err(format!("子系统初始子节点 ID 冲突：{}。", collisions.join(", "))); }
+    // 按 Python promote 的最终键序重建节点：原字段保持位置，尾部固定为
+    // spec/last_tag/children/inner_edges/entry_children/exit_children/topology/promoted。
+    let label_value = if args.label.trim().is_empty() { text(&nodes[node_index], "label").to_string() } else { args.label.trim().to_string() };
+    let clean_label = label_value.trim_start_matches("? ").trim().to_string();
+    let moved_files = state.files.clone();
+    let moved_path = nodes[node_index].get("file_path").cloned().unwrap_or(json!(""));
+    let source = nodes[node_index].as_object().cloned().unwrap_or_default();
+    // 明确按 Python 最终键序写入（Map::insert 覆盖不会移动已有键位，必须新建）。
+    let mut target = Map::new();
+    target.insert("id".into(), source.get("id").cloned().unwrap_or(json!(args.node)));
+    target.insert("label".into(), json!(clean_label));
+    target.insert("status".into(), json!("super_node"));
+    target.insert("type".into(), json!("super_node"));
+    if let Some(spec) = source.get("spec") { target.insert("spec".into(), spec.clone()); }
+    target.insert("last_tag".into(), json!(""));
+    target.insert("children".into(), Value::Array(children.clone()));
+    target.insert("inner_edges".into(), Value::Array(inner_edges));
+    target.insert("entry_children".into(), json!(entry));
+    target.insert("exit_children".into(), json!(exit));
+    target.insert("topology".into(), json!(topology));
+    target.insert("promoted".into(), json!(true));
+    if !moved_files.is_empty() {
+        let suffix = match topology.as_str() { "star" => "_hub", "ring" => "_decide", _ => "_core" };
+        let core_id = format!("{}{}", args.node, suffix);
+        if let Some(items) = target.get_mut("children").and_then(Value::as_array_mut) {
+            if let Some(core) = items.iter_mut().find(|c| text(c, "id") == core_id) {
+                core["file_path"] = json!(moved_path.as_str().unwrap_or(""));
+            }
+        }
+    }
+    if !args.spec.trim().is_empty() { target.insert("spec".into(), json!(args.spec.trim())); }
+    // stage 若原本非空，Python 仍保留它在 spec 后；放在末尾之前重新插回会破坏顺序，
+    // 因此在上面按原位置插入。这里只补 stage。
+    if let Some(stage) = source.get("stage").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        let mut rebuilt = Map::new();
+        for (k, v) in target { if k == "children" { rebuilt.insert("stage".into(), json!(stage)); } rebuilt.insert(k, v); }
+        target = rebuilt;
+    }
+    let target = Value::Object(target);
+    let mut new_nodes = nodes.clone(); new_nodes[node_index] = target;
+    container.as_object_mut().unwrap().insert(keys_nodes(&args.scope).to_string(), Value::Array(new_nodes));
+    let step = graph.get("step").and_then(Value::as_i64).unwrap_or(0) + 1; graph["step"] = json!(step);
+    invariants::enforce(&graph, &project.config, "")?;
+    let rev = graph.get("rev").and_then(Value::as_i64).unwrap_or(0) + 1; graph["rev"] = json!(rev);
+    let tag = format!("promote-{}-s{:02}", args.node, step);
+    state::write_json_atomic(&project.dir.join("graph.json"), &graph)?;
+    shadow::commit(&project.dir, &tag, &format!("promote {} -> {} subsystem", args.node, topology))?;
+    let project_after = Project { dir: project.dir.clone(), graph, records: project.records.clone(), config: project.config.clone() };
+    let files_line = if moved_files.is_empty() { String::new() } else { format!("原绑定文件已转到子节点 '{}_{}'：{}。\n", args.node, match topology.as_str() { "star" => "hub", "ring" => "decide", _ => "core" }, moved_files.join(", ")) };
+    Ok(format!("已将节点 '{}' 升级为 {} 子系统超级节点（快照 {}），内部生成 3 个待定空洞，外层连线已保留为边界端口。\n{}后续可用 --in {} 在该子系统内部演进。\n\n{}", args.node, topology, tag, files_line, args.node, focus::focus_scoped(&project_after, None, &args.node)))
+}
