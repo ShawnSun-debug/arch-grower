@@ -77,6 +77,12 @@ pub fn collapse(state_dir: &Path, args: &CollapseArgs) -> Result<String, String>
         .ok_or_else(|| "图里没有 nodes 数组".to_string())?;
     let idx = find_node_index(nodes, &args.node)
         .ok_or_else(|| format!("节点 '{}' 不存在。", args.node))?;
+    if nodes[idx].get("status").and_then(Value::as_str) == Some("super_node") {
+        return Err(format!(
+            "节点 '{}' 是折叠后的超级节点，不能直接执行该操作。\nJIT 指令：可传入 --in {} 进入该子系统操作其内部节点，或先调用 arch_unfold(node_id='{}') 展开。",
+            args.node, args.node, args.node
+        ));
+    }
     let node = &mut nodes[idx];
 
     let spec = check_spec(args.spec.as_deref().unwrap_or(""))?;

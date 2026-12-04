@@ -6,8 +6,8 @@
 use crate::dashboard;
 use crate::model::{self, Project};
 use crate::views;
-use serde_json::{Map, Value};
-use std::collections::{HashMap, VecDeque};
+use serde_json::{json, Map, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 const SPEC_MARKS: [&str; 2] = ["待定", "待定义"];
 // 与 Python `common.py` 同名常量一致：默认视图限制邻接边/邻接节点/fog 条数。
@@ -15,11 +15,28 @@ const FOCUS_FOG_LIMIT: usize = 8;
 const FOCUS_NEIGHBOR_LIMIT: usize = 12;
 
 pub fn focus(project: &Project, node: Option<&str>) -> String {
-    let active = active_ids(project);
-    let focus_id = node
-        .map(str::to_string)
-        .or_else(|| dashboard::next_focus(project))
-        .or_else(|| active.first().cloned());
+    // Python: 有 hole 时用 _next_focus_hole，否则取最后一个已确定节点；super_node 也算已确定。
+    let focus_id = if let Some(node) = node {
+        Some(node.to_string())
+    } else if project
+        .nodes()
+        .iter()
+        .any(|n| n.get("status").and_then(Value::as_str) == Some("hole"))
+    {
+        dashboard::next_focus(project)
+    } else {
+        project
+            .nodes()
+            .iter()
+            .filter(|n| {
+                matches!(
+                    n.get("status").and_then(Value::as_str),
+                    Some("solid" | "collapsed" | "sealed" | "super_node")
+                )
+            })
+            .last()
+            .map(|n| model::node_id(n).to_string())
+    };
 
     let mut out: Vec<String> = Vec::new();
     out.push("=== 北极星锚点与硬约束 ===".to_string());
@@ -58,6 +75,9 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
                 .unwrap_or("standard")
         ));
     }
+    if let Some(banner) = walking_skeleton_banner(project) {
+        out.push(banner);
+    }
     let (slice, truncation) = build_slice(project, &focus_id);
     out.push("=== 当前焦点 1-Hop 切片 ===".to_string());
     out.push(serde_json::to_string_pretty(&slice).unwrap_or_else(|_| "{}".into()));
@@ -76,11 +96,11 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
     out.push(String::new());
 
     out.push("=== 下一轮建议 ===".to_string());
-    out.push("按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：".to_string());
     let candidates = candidates(project, &focus_id);
     if candidates.is_empty() {
-        out.push("  （暂无待定节点，可 add-node --status fog 记录储备想法）".to_string());
+        out.push("当前作用域无待定节点：可 export-task 落地已定节点，或 add-node --status fog 发散新方向。".to_string());
     } else {
+        out.push("按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：".to_string());
         for (i, c) in candidates.iter().take(3).enumerate() {
             let mut bits: Vec<String> = Vec::new();
             if !c.reachable {
@@ -122,6 +142,128 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
     format!("{truncated}\n\n（输出超过 {limit} 字符，已截断。需要完整内容时用 --node 缩小范围。）")
 }
 
+/// 子系统作用域的 focus：返回容器内节点切片；根作用域仍走 `focus`。
+pub fn focus_scoped(project: &Project, node: Option<&str>, scope: &str) -> String {
+    if scope.is_empty() { return focus(project, node); }
+    let Some(container) = find_super(project, scope) else {
+        return format!("子系统作用域 '{scope}' 不存在。");
+    };
+    let children = container.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
+    let inner_edges = container.get("inner_edges").and_then(Value::as_array).cloned().unwrap_or_default();
+    let focus_id = node.map(str::to_string).or_else(|| children.iter().find(|n| n.get("status").and_then(Value::as_str) == Some("hole")).map(|n| model::node_id(n).to_string())).or_else(|| children.iter().filter(|n| matches!(n.get("status").and_then(Value::as_str), Some("solid"|"collapsed"|"sealed"|"super_node"))).last().map(|n| model::node_id(n).to_string()));
+    let mut out = vec![
+        "=== 北极星锚点与硬约束 ===".to_string(),
+        read_seed(project).unwrap_or_default(),
+        "--- 全局事实 (global) ---".to_string(),
+        "（无）".to_string(),
+        "========================".to_string(),
+        format!("=== 当前作用域: root › {scope} [topology: {} · depth 1/{} · preset: {}] ===",
+            container.get("topology").and_then(Value::as_str).unwrap_or("pipeline"),
+            project.config_i64("max_depth"),
+            project.config.get("preset").and_then(Value::as_str).unwrap_or("standard")),
+    ];
+    if let Some(banner) = scoped_skeleton_banner(&children, &inner_edges, container.get("topology").and_then(Value::as_str).unwrap_or("pipeline")) {
+        out.push(banner);
+    }
+    let Some(focus_id) = focus_id else {
+        out.push("当前子系统内没有节点。".to_string());
+        return out.join("\n");
+    };
+    let focus_node = children.iter().find(|n| model::node_id(n) == focus_id).cloned().unwrap_or(Value::Null);
+    let in_edges: Vec<Value> = inner_edges.iter().filter(|e| e.get("to").and_then(Value::as_str) == Some(focus_id.as_str())).map(|e| { let mut m = e.as_object().cloned().unwrap_or_default(); m.remove("members"); m.remove("auto_contract"); Value::Object(m) }).collect();
+    let out_edges: Vec<Value> = inner_edges.iter().filter(|e| e.get("from").and_then(Value::as_str) == Some(focus_id.as_str())).map(|e| { let mut m = e.as_object().cloned().unwrap_or_default(); m.remove("members"); m.remove("auto_contract"); Value::Object(m) }).collect();
+    let neighbor_ids: Vec<String> = {
+        let mut ids: Vec<String> = Vec::new();
+        for e in &inner_edges {
+            let a = e.get("from").and_then(Value::as_str).unwrap_or(""); let b = e.get("to").and_then(Value::as_str).unwrap_or("");
+            if a == focus_id && !b.is_empty() && b != focus_id && !ids.iter().any(|x| x == b) { ids.push(b.to_string()); }
+            if b == focus_id && !a.is_empty() && a != focus_id && !ids.iter().any(|x| x == a) { ids.push(a.to_string()); }
+        }
+        ids.sort(); ids
+    };
+    let neighbors: Vec<Value> = neighbor_ids.iter().filter_map(|id| children.iter().find(|n| model::node_id(n) == id)).map(compact_node).collect();
+    let fog: Vec<Value> = children.iter().filter(|n| n.get("status").and_then(Value::as_str) == Some("fog")).take(FOCUS_FOG_LIMIT).map(|n| { let mut m = Map::new(); m.insert("id".into(), n.get("id").cloned().unwrap_or(Value::Null)); m.insert("label".into(), n.get("label").cloned().unwrap_or(Value::Null)); Value::Object(m) }).collect();
+    let mut slice = Map::new();
+    slice.insert("current_step".into(), project.graph.get("step").cloned().unwrap_or(Value::from(1)));
+    slice.insert("focus_node".into(), compact_node(&focus_node));
+    slice.insert("upstream_edges".into(), Value::Array(in_edges));
+    slice.insert("downstream_edges".into(), Value::Array(out_edges));
+    slice.insert("neighbors".into(), Value::Array(neighbors));
+    slice.insert("fog_backlog".into(), Value::Array(fog));
+    slice.insert("scope".into(), Value::String(scope.to_string()));
+    slice.insert("scope_path".into(), json!([scope]));
+    let boundary_in: Vec<Value> = project.graph.get("edges").and_then(Value::as_array).map(|edges| edges.iter().filter(|e| e.get("to").and_then(Value::as_str) == Some(scope)).map(public_edge).collect()).unwrap_or_default();
+    let boundary_out: Vec<Value> = project.graph.get("edges").and_then(Value::as_array).map(|edges| edges.iter().filter(|e| e.get("from").and_then(Value::as_str) == Some(scope)).map(public_edge).collect()).unwrap_or_default();
+    slice.insert("boundary_in".into(), Value::Array(boundary_in));
+    slice.insert("boundary_out".into(), Value::Array(boundary_out));
+    out.push("=== 当前焦点 1-Hop 切片 ===".to_string());
+    out.push(serde_json::to_string_pretty(&Value::Object(slice)).unwrap_or_else(|_| "{}".into()));
+    let mut keys: Vec<String> = neighbor_ids.clone(); keys.push(focus_id.clone()); keys.push(scope.to_string());
+    if let Some(stage) = focus_node.get("stage").and_then(Value::as_str) { keys.push(stage.to_string()); }
+    let mut desc: Vec<String> = Vec::new(); collect_descendants(&focus_node, &mut desc); keys.extend(desc);
+    keys.sort(); keys.dedup();
+    out.push(format!("=== 相关记录（作用域：{}）===", keys.join(", ")));
+    let related = related_records(project, &keys);
+    if related.is_empty() { out.push("（没有与当前节点相关的事实、墓志或待办项）".to_string()); } else { out.extend(related); }
+    let candidates: Vec<&Value> = children.iter().filter(|n| n.get("status").and_then(Value::as_str) == Some("hole")).collect();
+    out.push(String::new());
+    out.push("=== 下一轮建议 ===".to_string());
+    if candidates.is_empty() {
+        out.push("当前作用域无待定节点：可 export-task 落地已定节点，或 add-node --status fog 发散新方向。".to_string());
+    } else {
+        out.push("按 references/grilling.md 先对齐边界、再给 A/B；候选按距当前焦点的步数排序：".to_string());
+        for (i, c) in candidates.iter().take(3).enumerate() {
+            out.push(format!("  {}. {}「{}」", i + 1, model::node_id(c), c.get("label").and_then(Value::as_str).unwrap_or("")));
+        }
+        out.push(format!("建议先讨论 '{}'：问清后 collapse 固化；需要用户决定但暂时定不下来的，open add --kind decision --blocking 挂起。", model::node_id(candidates[0])));
+    }
+    out.join("\n")
+}
+
+fn scoped_skeleton_banner(children: &[Value], inner_edges: &[Value], topology: &str) -> Option<String> {
+    if topology != "pipeline" { return None; }
+    let solid: HashSet<String> = children.iter().filter(|n| matches!(n.get("status").and_then(Value::as_str), Some("solid"|"collapsed"|"sealed"))).map(|n| model::node_id(n).to_string()).collect();
+    if solid.len() < 2 { return None; }
+    let mut adj: HashMap<String, Vec<String>> = children.iter().map(|n| (model::node_id(n).to_string(), Vec::new())).collect();
+    let mut in_deg: HashMap<String, usize> = children.iter().map(|n| (model::node_id(n).to_string(), 0)).collect();
+    let mut out_deg: HashMap<String, usize> = children.iter().map(|n| (model::node_id(n).to_string(), 0)).collect();
+    for e in inner_edges {
+        if e.get("kind").and_then(Value::as_str) == Some("feedback") { continue; }
+        let u = e.get("from").and_then(Value::as_str).unwrap_or(""); let v = e.get("to").and_then(Value::as_str).unwrap_or("");
+        if !adj.contains_key(u) || !adj.contains_key(v) { continue; }
+        adj.get_mut(u).unwrap().push(v.to_string());
+        if e.get("kind").and_then(Value::as_str) == Some("bidirectional") { adj.get_mut(v).unwrap().push(u.to_string()); }
+        else { *in_deg.get_mut(v).unwrap() += 1; *out_deg.get_mut(u).unwrap() += 1; }
+    }
+    let starts: Vec<String> = children.iter().map(|n| model::node_id(n).to_string()).filter(|id| solid.contains(id) && in_deg.get(id).copied().unwrap_or(0) == 0).collect();
+    for start in starts {
+        let mut queue: VecDeque<Vec<String>> = VecDeque::new(); queue.push_back(vec![start.clone()]);
+        let mut visited: HashSet<String> = HashSet::new(); visited.insert(start);
+        while let Some(path) = queue.pop_front() {
+            let curr = path.last().unwrap().clone();
+            if path.len() >= 2 && out_deg.get(&curr).copied().unwrap_or(0) == 0 {
+                return Some(format!("[WALKING_SKELETON_READY] 检测到无空洞可运行主干: {}", path.join(" -> ")));
+            }
+            for next in adj.get(&curr).cloned().unwrap_or_default() {
+                if solid.contains(&next) && visited.insert(next.clone()) { let mut p2 = path.clone(); p2.push(next); queue.push_back(p2); }
+            }
+        }
+    }
+    None
+}
+
+fn find_super(project: &Project, id: &str) -> Option<Value> {
+    fn walk(nodes: &[Value], id: &str) -> Option<Value> {
+        for node in nodes {
+            if model::node_id(node) == id && node.get("status").and_then(Value::as_str) == Some("super_node") { return Some(node.clone()); }
+            if let Some(children) = node.get("children").and_then(Value::as_array) { if let Some(hit) = walk(children, id) { return Some(hit); } }
+        }
+        None
+    }
+    let nodes: Vec<Value> = project.nodes().into_iter().cloned().collect();
+    walk(&nodes, id)
+}
+
 fn read_seed(project: &Project) -> Option<String> {
     // Python 用文本模式读，通用换行会把 CRLF 归一成 LF；这里显式做一遍，
     // 否则 Windows 上种子段多出 \r，输出对拍会差一个字节。
@@ -136,14 +278,6 @@ fn read_seed(project: &Project) -> Option<String> {
     }
 }
 
-fn active_ids(project: &Project) -> Vec<String> {
-    project
-        .nodes()
-        .iter()
-        .filter(|n| n.get("status").and_then(Value::as_str) != Some("fog"))
-        .map(|n| model::node_id(n).to_string())
-        .collect()
-}
 
 fn node_by_id<'a>(project: &'a Project, id: &str) -> Option<&'a Value> {
     project
@@ -178,6 +312,63 @@ fn is_superseded(project: &Project, fact: &Value) -> bool {
 /// 因此 role 可能出现在 spec 前（原始节点如此），也可能出现在 spec 后
 /// （deactivate 重建中枢槽位时如此）；不能按固定字段表输出。
 fn compact_node(n: &Value) -> Value {
+    // Python `graph._compact_node`：超级节点在切片里是一个模块，不暴露 children /
+    // inner_edges / parent_ports，只给拓扑、就绪态、折叠子节点列表与实现进度。
+    if n.get("status").and_then(Value::as_str) == Some("super_node") {
+        let mut view = match n.as_object() {
+            Some(map) => map.clone(),
+            None => Map::new(),
+        };
+        for key in ["children", "inner_edges", "parent_ports"] {
+            view.remove(key);
+        }
+        // `_compact_node` 会删除空字符串/空数组/空对象；超级节点上常带 stage=""。
+        view.retain(|_, value| !is_empty_python_value(value));
+        view.insert("topology".into(), Value::String(container_topology(n)));
+        view.insert("sub_ready".into(), Value::Bool(is_super_ready(n)));
+        let children = n.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
+        let folded: Vec<Value> = children
+            .iter()
+            .map(|child| {
+                let mut item = Map::new();
+                item.insert("id".into(), child.get("id").cloned().unwrap_or(Value::Null));
+                item.insert("label".into(), child.get("label").cloned().unwrap_or(Value::Null));
+                item.insert("status".into(), child.get("status").cloned().unwrap_or(Value::Null));
+                if child.get("status").and_then(Value::as_str) == Some("super_node") {
+                    item.insert("topology".into(), Value::String(container_topology(child)));
+                } else {
+                    item.insert(
+                        "impl".into(),
+                        Value::String(model::node_state(child).impl_level),
+                    );
+                }
+                Value::Object(item)
+            })
+            .collect();
+        view.insert("folded_children".into(), Value::Array(folded));
+        let mut leaves: Vec<&Value> = Vec::new();
+        fn collect<'a>(nodes: &'a [Value], out: &mut Vec<&'a Value>) {
+            for node in nodes {
+                if node.get("status").and_then(Value::as_str) == Some("super_node") {
+                    if let Some(children) = node.get("children").and_then(Value::as_array) {
+                        collect(children, out);
+                    }
+                } else {
+                    out.push(node);
+                }
+            }
+        }
+        collect(&children, &mut leaves);
+        let built = leaves
+            .iter()
+            .filter(|node| model::node_state(node).impl_level == "built")
+            .count();
+        view.insert(
+            "impl_progress".into(),
+            Value::String(format!("{built}/{} built", leaves.len())),
+        );
+        return Value::Object(view);
+    }
     let st = model::node_state(n);
     let mut view = match n.as_object() {
         Some(map) => map.clone(),
@@ -208,6 +399,43 @@ fn compact_node(n: &Value) -> Value {
         }
     }
     Value::Object(out)
+}
+
+fn container_topology(container: &Value) -> String {
+    match container.get("topology").and_then(Value::as_str) {
+        Some("star") => "star".to_string(),
+        Some("ring") => "ring".to_string(),
+        Some("layered") => "layered".to_string(),
+        _ => "pipeline".to_string(),
+    }
+}
+
+/// Python `_is_super_ready` 的最小等价：对当前拓扑有入口到出口的骨干路径。
+fn is_super_ready(sn: &Value) -> bool {
+    let children = sn.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
+    if children.is_empty() { return false; }
+    let edges = sn.get("inner_edges").and_then(Value::as_array).cloned().unwrap_or_default();
+    let topology = container_topology(sn);
+    let holes: Vec<&Value> = children.iter().filter(|c| c.get("status").and_then(Value::as_str) == Some("hole")).collect();
+    if topology == "pipeline" {
+        let irrelevant: Vec<&str> = holes.iter().filter_map(|c| c.get("id").and_then(Value::as_str)).collect();
+        let mut incoming: HashMap<&str, usize> = HashMap::new();
+        let mut outgoing: HashMap<&str, usize> = HashMap::new();
+        for edge in &edges {
+            let u = edge.get("from").and_then(Value::as_str).unwrap_or("");
+            let v = edge.get("to").and_then(Value::as_str).unwrap_or("");
+            *outgoing.entry(u).or_insert(0) += 1;
+            *incoming.entry(v).or_insert(0) += 1;
+        }
+        let usable = holes.iter().all(|hole| {
+            let id = hole.get("id").and_then(Value::as_str).unwrap_or("");
+            incoming.get(id).copied().unwrap_or(0) > 0 && outgoing.get(id).copied().unwrap_or(0) > 0
+        });
+        let _ = irrelevant;
+        return usable;
+    }
+    // ring/star 的完整判定依赖容器骨架；先保留保守语义，避免误报 ready。
+    false
 }
 
 /// `_node_state` 中的 verify 归一化：字符串旧格式转对象，非法档位回落到 none。
@@ -380,23 +608,110 @@ fn build_slice(project: &Project, focus_id: &str) -> (Value, String) {
     (Value::Object(out), truncation)
 }
 
+fn collect_descendants(node: &Value, out: &mut Vec<String>) {
+    if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for child in children {
+            if let Some(id) = child.get("id").and_then(Value::as_str) {
+                if !out.iter().any(|x| x == id) { out.push(id.to_string()); }
+            }
+            collect_descendants(child, out);
+        }
+    }
+}
+
+/// 对齐 Python `_context_keys`：焦点、邻居、它们的阶段，以及超级节点内的所有子节点。
 fn related_keys(project: &Project, focus_id: &str) -> Vec<String> {
-    let mut keys: Vec<String> = vec![focus_id.to_string()];
+    let mut keys: Vec<String> = Vec::new();
+    let nodes: Vec<Value> = project.nodes().into_iter().cloned().collect();
+    let find = |id: &str| -> Option<Value> {
+        fn walk(nodes: &[Value], id: &str) -> Option<Value> {
+            for node in nodes {
+                if node.get("id").and_then(Value::as_str) == Some(id) { return Some(node.clone()); }
+                if let Some(children) = node.get("children").and_then(Value::as_array) {
+                    if let Some(found) = walk(children, id) { return Some(found); }
+                }
+            }
+            None
+        }
+        walk(&nodes, id)
+    };
+    fn add(keys: &mut Vec<String>, id: &str) {
+        if !id.is_empty() && !keys.iter().any(|k| k == id) { keys.push(id.to_string()); }
+    }
+    add(&mut keys, focus_id);
+    if let Some(target) = find(focus_id) {
+        if let Some(stage) = target.get("stage").and_then(Value::as_str) { add(&mut keys, stage); }
+        collect_descendants(&target, &mut keys);
+    }
+    let mut neighbors: Vec<String> = Vec::new();
     if let Some(edges) = project.graph.get("edges").and_then(Value::as_array) {
         for e in edges {
             let from = e.get("from").and_then(Value::as_str).unwrap_or("");
             let to = e.get("to").and_then(Value::as_str).unwrap_or("");
-            if from == focus_id && !to.is_empty() {
-                keys.push(to.to_string());
-            }
-            if to == focus_id && !from.is_empty() {
-                keys.push(from.to_string());
-            }
+            if from == focus_id && !to.is_empty() { neighbors.push(to.to_string()); }
+            if to == focus_id && !from.is_empty() { neighbors.push(from.to_string()); }
+        }
+    }
+    for nid in neighbors {
+        add(&mut keys, &nid);
+        if let Some(node) = find(&nid) {
+            if let Some(stage) = node.get("stage").and_then(Value::as_str) { add(&mut keys, stage); }
+            collect_descendants(&node, &mut keys);
         }
     }
     keys.sort();
     keys.dedup();
     keys
+}
+
+/// Python `_find_walking_skeleton` 的 pipeline 子集：无空洞的入口到出口路径。
+fn walking_skeleton_banner(project: &Project) -> Option<String> {
+    let topology = container_topology(&project.graph);
+    let nodes = project.nodes();
+    let edges = project.graph.get("edges").and_then(Value::as_array).cloned().unwrap_or_default();
+    if topology != "pipeline" {
+        // ring/star 的完整骨架判定在 subsystem 模块接入后再扩展；不要误报。
+        return None;
+    }
+    let active: Vec<String> = nodes.iter().filter(|n| n.get("status").and_then(Value::as_str) != Some("fog")).map(|n| model::node_id(n).to_string()).collect();
+    let solid: std::collections::HashSet<String> = nodes.iter().filter(|n| {
+        matches!(n.get("status").and_then(Value::as_str), Some("solid" | "collapsed" | "sealed"))
+            || (n.get("status").and_then(Value::as_str) == Some("super_node") && is_super_ready(n))
+    }).map(|n| model::node_id(n).to_string()).collect();
+    if solid.len() < 2 { return None; }
+    let feedback_only = !edges.is_empty() && edges.iter().all(|e| e.get("kind").and_then(Value::as_str) == Some("feedback"));
+    let mut adj: HashMap<String, Vec<String>> = active.iter().map(|id| (id.clone(), Vec::new())).collect();
+    let mut in_deg: HashMap<String, usize> = active.iter().map(|id| (id.clone(), 0)).collect();
+    let mut out_deg: HashMap<String, usize> = active.iter().map(|id| (id.clone(), 0)).collect();
+    for e in &edges {
+        let kind = e.get("kind").and_then(Value::as_str).unwrap_or("primary");
+        if kind == "feedback" && !feedback_only { continue; }
+        let u = e.get("from").and_then(Value::as_str).unwrap_or("");
+        let v = e.get("to").and_then(Value::as_str).unwrap_or("");
+        if !adj.contains_key(u) || !adj.contains_key(v) { continue; }
+        adj.get_mut(u).unwrap().push(v.to_string());
+        if kind == "bidirectional" { adj.get_mut(v).unwrap().push(u.to_string()); }
+        else { *in_deg.get_mut(v).unwrap() += 1; *out_deg.get_mut(u).unwrap() += 1; }
+    }
+    let starts: Vec<String> = active.iter().filter(|id| solid.contains(*id) && in_deg.get(*id).copied().unwrap_or(0) == 0).cloned().collect();
+    for start in starts {
+        let mut queue: VecDeque<Vec<String>> = VecDeque::new();
+        queue.push_back(vec![start.clone()]);
+        let mut visited: HashSet<String> = HashSet::new();
+        visited.insert(start.clone());
+        while let Some(path) = queue.pop_front() {
+            let curr = path.last().unwrap().clone();
+            if path.len() >= 2 && out_deg.get(&curr).copied().unwrap_or(0) == 0 {
+                return Some(format!("[WALKING_SKELETON_READY] 检测到无空洞可运行主干: {}", path.join(" -> ")));
+            }
+            for next in adj.get(&curr).cloned().unwrap_or_default() {
+                if solid.contains(&next) && visited.insert(next.clone()) {
+                    let mut extended = path.clone(); extended.push(next); queue.push_back(extended);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn scopes_of(record: &Value) -> Vec<String> {

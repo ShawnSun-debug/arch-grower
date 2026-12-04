@@ -1,0 +1,98 @@
+{
+  "step": 6,
+  "topology": "pipeline",
+  "nodes": [
+    {
+      "id": "entry_input",
+      "label": "entry_input",
+      "status": "solid",
+      "type": "port",
+      "spec": "一句话职责",
+      "file_path": "",
+      "last_tag": ""
+    },
+    {
+      "id": "proc",
+      "label": "处理模块",
+      "status": "super_node",
+      "type": "super_node",
+      "stage": "",
+      "spec": "解码并翻译",
+      "file_path": "",
+      "last_tag": "",
+      "entry_children": [
+        "decoder"
+      ],
+      "exit_children": [
+        "core_transform"
+      ],
+      "children": [
+        {
+          "id": "decoder",
+          "label": "解码",
+          "status": "solid",
+          "type": "port",
+          "stage": "",
+          "spec": "解帧",
+          "file_path": "",
+          "last_tag": ""
+        },
+        {
+          "id": "core_transform",
+          "label": "core_transform",
+          "status": "solid",
+          "type": "port",
+          "spec": "一句话职责",
+          "file_path": "",
+          "last_tag": ""
+        }
+      ],
+      "inner_edges": [
+        {
+          "from": "decoder",
+          "to": "core_transform",
+          "contract": "Frame"
+        }
+      ]
+    },
+    {
+      "id": "final_output",
+      "label": "final_output",
+      "status": "solid",
+      "type": "port",
+      "spec": "一句话职责",
+      "file_path": "",
+      "last_tag": ""
+    }
+  ],
+  "edges": [
+    {
+      "from": "entry_input",
+      "to": "proc",
+      "contract": "Frame",
+      "auto_contract": "Frame",
+      "members": [
+        {
+          "from": "entry_input",
+          "to": "decoder",
+          "contract": "Frame"
+        }
+      ]
+    },
+    {
+      "from": "proc",
+      "to": "final_output",
+      "contract": "TBD",
+      "auto_contract": "TBD",
+      "members": [
+        {
+          "from": "core_transform",
+          "to": "final_output",
+          "contract": "TBD"
+        }
+      ]
+    }
+  ],
+  "version": 1,
+  "rev": 6
+}

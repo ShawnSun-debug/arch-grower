@@ -1,0 +1,69 @@
+已将 2 个节点折叠为超级节点 'proc' (处理模块 · topology=pipeline)，快照 fold-proc-s06。
+入口子节点：decoder；出口子节点：core_transform。
+
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+fold golden
+--- 全局事实 (global) ---
+（无）
+========================
+[WALKING_SKELETON_READY] 检测到无空洞可运行主干: entry_input -> proc -> final_output
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 6,
+  "focus_node": {
+    "id": "final_output",
+    "label": "final_output",
+    "status": "solid",
+    "type": "port",
+    "spec": "一句话职责",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "proc",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ],
+  "downstream_edges": [],
+  "neighbors": [
+    {
+      "id": "proc",
+      "label": "处理模块",
+      "status": "super_node",
+      "type": "super_node",
+      "spec": "解码并翻译",
+      "entry_children": [
+        "decoder"
+      ],
+      "exit_children": [
+        "core_transform"
+      ],
+      "topology": "pipeline",
+      "sub_ready": true,
+      "folded_children": [
+        {
+          "id": "decoder",
+          "label": "解码",
+          "status": "solid",
+          "impl": "planned"
+        },
+        {
+          "id": "core_transform",
+          "label": "core_transform",
+          "status": "solid",
+          "impl": "planned"
+        }
+      ],
+      "impl_progress": "0/2 built"
+    }
+  ],
+  "fog_backlog": []
+}
+=== 相关记录（作用域：core_transform, decoder, final_output, proc）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+当前作用域无待定节点：可 export-task 落地已定节点，或 add-node --status fog 发散新方向。

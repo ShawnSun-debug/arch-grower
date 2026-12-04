@@ -1,6 +1,6 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, focus, lifecycle, model::Project, ops, records_ops, state, views};
+use arch_grower::{dashboard, focus, lifecycle, model::Project, ops, records_ops, state, subsystem, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -200,6 +200,31 @@ fn main() -> ExitCode {
                     eprintln!("ERROR: 未知 graveyard 子命令 '{other}'。可选：add / list。");
                     ExitCode::FAILURE
                 }
+            }
+        }
+        Some("fold") => {
+            let node_ids: Vec<String> = take_option(&mut args, "--nodes")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+            let fold_args = subsystem::FoldArgs {
+                node_ids,
+                super_id: take_option(&mut args, "--id").unwrap_or_default(),
+                label: take_option(&mut args, "--label").unwrap_or_default(),
+                spec: take_option(&mut args, "--spec").unwrap_or_default(),
+                stage: take_option(&mut args, "--stage").unwrap_or_default(),
+                topology: take_option(&mut args, "--topology").unwrap_or_default(),
+                scope: take_option(&mut args, "--in").unwrap_or_default(),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match subsystem::fold(&project, &fold_args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
             }
         }
         Some("export-task") => {
@@ -708,9 +733,10 @@ fn main() -> ExitCode {
         }
         Some("focus") => {
             let node = take_option(&mut args, "--node");
+            let scope = take_option(&mut args, "--in").unwrap_or_default();
             match open_project(state_dir) {
                 Ok(project) => {
-                    println!("{}", focus::focus(&project, node.as_deref()));
+                    println!("{}", focus::focus_scoped(&project, node.as_deref(), &scope));
                     ExitCode::SUCCESS
                 }
                 Err(code) => code,

@@ -1,0 +1,63 @@
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+fold golden
+--- 全局事实 (global) ---
+（无）
+========================
+=== 当前作用域: root › proc [topology: pipeline · depth 1/2 · preset: standard] ===
+[WALKING_SKELETON_READY] 检测到无空洞可运行主干: decoder -> core_transform
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 6,
+  "focus_node": {
+    "id": "core_transform",
+    "label": "core_transform",
+    "status": "solid",
+    "type": "port",
+    "spec": "一句话职责",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "decoder",
+      "to": "core_transform",
+      "contract": "Frame"
+    }
+  ],
+  "downstream_edges": [],
+  "neighbors": [
+    {
+      "id": "decoder",
+      "label": "解码",
+      "status": "solid",
+      "type": "port",
+      "spec": "解帧",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": [],
+  "scope": "proc",
+  "scope_path": [
+    "proc"
+  ],
+  "boundary_in": [
+    {
+      "from": "entry_input",
+      "to": "proc",
+      "contract": "Frame"
+    }
+  ],
+  "boundary_out": [
+    {
+      "from": "proc",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ]
+}
+=== 相关记录（作用域：core_transform, decoder, proc）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+当前作用域无待定节点：可 export-task 落地已定节点，或 add-node --status fog 发散新方向。
