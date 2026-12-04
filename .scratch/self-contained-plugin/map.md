@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [03 完整工具面](issues/03-dynamic-tools.md)
+- [04 自动看板](issues/04-auto-serve-panel.md)
 
 ## Fog
 

@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import { createCaller, resolveProjectDir, toCliArgs, type ArchCaller } from './engine.js'
 import { registerSkills } from './skills.js'
+import { createEngineTools, mcpParametersToDsh } from './tools.js'
 
 export * from './engine.js'
 export { McpSession } from './mcp.js'
@@ -218,8 +219,16 @@ export function apply(ctx: Context, config: Config = {}): void {
   const python = config.python?.trim() || 'python'
   const caller = createCaller(projectDir, python, config.engineBinary?.trim() || null, undefined, toCliArgs)
 
-  for (const tool of [...createReadTools(caller), ...createInitTools(caller), ...createWriteTools(caller)]) {
-    ctx.effect(() => ctx.tools.register(defineTool(tool as never)))
+  for (const tool of createEngineTools(caller)) {
+    ctx.effect(() =>
+      ctx.tools.register(
+        defineTool({
+          ...tool,
+          parameters: mcpParametersToDsh(tool.parameters),
+          output: textOutput,
+        } as never),
+      ),
+    )
   }
   // 随包分发的两个技能在插件加载时注册，装完插件技能列表里就有，不必再手工同步。
   ctx.effect(() => registerSkills(ctx))

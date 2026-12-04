@@ -16,6 +16,10 @@
     "./engine": {
       "types": "./lib/engine.d.ts",
       "import": "./lib/engine.js"
+    },
+    "./tools": {
+      "types": "./lib/tools.d.ts",
+      "import": "./lib/tools.js"
     }
   },
   "files": [
@@ -61,13 +65,14 @@
   },
   "scripts": {
     "sync-skills": "node scripts/sync-skills.mjs",
-    "build": "npm run sync-skills && tsc -p tsconfig.json",
+    "build": "npm run sync-skills && npm run sync-tools && tsc -p tsconfig.json",
     "test": "node --test test/*.test.mjs",
     "prepublishOnly": "npm run build",
     "assemble-engine": "node scripts/assemble-binary.mjs",
     "pretest": "npm run build && npm run assemble-engine",
     "prepack": "npm run build && npm run assemble-engine",
-    "smoke:package": "node test/package-smoke.mjs"
+    "smoke:package": "node test/package-smoke.mjs",
+    "sync-tools": "node scripts/sync-tools.mjs"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

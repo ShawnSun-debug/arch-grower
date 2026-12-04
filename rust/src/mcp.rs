@@ -25,17 +25,52 @@ fn param_str<'a>(args: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
 }
 
 /// JS 侧常用的驼峰/下划线别名统一成 CLI 参数名。
-fn flag_for(key: &str) -> Option<String> {
+fn scope_flag_is_in(tool: &str) -> bool {
+    matches!(
+        tool,
+        "arch_focus"
+            | "arch_collapse"
+            | "arch_connect"
+            | "arch_disconnect"
+            | "arch_add_node"
+            | "arch_add_fog"
+            | "arch_deactivate"
+            | "arch_activate"
+            | "arch_fold"
+            | "arch_promote"
+            | "arch_unfold"
+            | "arch_patch"
+            | "arch_export_task"
+            | "arch_commit_node"
+            | "arch_sync_manual"
+            | "arch_reset_node"
+    )
+}
+
+/// MCP 参数名 → CLI 旗标。只在这里维护差异，避免每个工具手写一份 argv。
+fn flag_for(tool: &str, key: &str) -> Option<String> {
     let mapped = match key {
+        "state_dir" | "action" => return None,
+        "receipt" if tool == "arch_apply_receipt" => return None,
+        "attach" if tool == "arch_unfold" => return None,
+        "ops" if tool == "arch_patch" => return None,
         "fact_id" => "fact",
         "node_id" => "node",
         "from_node" => "from",
         "to_node" => "to",
         "after_node" => "after",
         "before_node" => "before",
-        "state_dir" | "action" => return None,
+        "node_type" => "type",
         "source_type" => "type",
+        "out_path" => "out",
+        "file_paths" => "file-path",
+        "add_refs" => "add-ref",
+        "drop_refs" => "drop-ref",
         "include_resolved" => "all",
+        "apply" if tool == "arch_doctor" => "yes",
+        "super_id" if tool == "arch_fold" => "id",
+        "node_ids" if tool == "arch_fold" => "nodes",
+        "scope" if scope_flag_is_in(tool) => "in",
         _ => key,
     };
     Some(format!("--{}", mapped.replace('_', "-")))
@@ -43,13 +78,41 @@ fn flag_for(key: &str) -> Option<String> {
 
 fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
     let mut out = Vec::new();
+    let mut handled: Vec<&str> = vec!["state_dir", "action"];
+    if tool == "arch_apply_receipt" {
+        handled.push("receipt");
+    }
+    if tool == "arch_unfold" {
+        handled.push("attach");
+        if let Some(Value::Object(pairs)) = args.get("attach") {
+            let values: Vec<String> = pairs
+                .iter()
+                .filter_map(|(neighbour, child)| {
+                    child
+                        .as_str()
+                        .map(|child| format!("{neighbour}={child}"))
+                })
+                .collect();
+            if !values.is_empty() {
+                out.push("--attach".to_string());
+                out.push(values.join(","));
+            }
+        }
+    }
+    if tool == "arch_patch" {
+        handled.push("ops");
+        if let Some(ops) = args.get("ops") {
+            if let Ok(text) = serde_json::to_string(ops) {
+                out.push("--ops".to_string());
+                out.push(text);
+            }
+        }
+    }
     for (key, value) in args {
-        let flag = if tool == "arch_export_task" && key == "scope" {
-            Some("--in".to_string())
-        } else {
-            flag_for(key)
-        };
-        let Some(flag) = flag else { continue };
+        if handled.contains(&key.as_str()) {
+            continue;
+        }
+        let Some(flag) = flag_for(tool, key) else { continue };
         match value {
             Value::String(s) if s.is_empty() => {}
             Value::String(s) => {
@@ -61,6 +124,13 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
             Value::Number(n) => {
                 out.push(flag);
                 out.push(n.to_string());
+            }
+            Value::Array(items) if tool == "arch_fold" && key == "node_ids" => {
+                let values: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+                if !values.is_empty() {
+                    out.push(flag);
+                    out.push(values.join(","));
+                }
             }
             Value::Array(items) => {
                 for item in items {
@@ -87,9 +157,17 @@ fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
         "arch_disconnect" => &["disconnect"],
         "arch_set_edge_contract" => &["set-edge-contract"],
         "arch_add_node" => &["add-node"],
+        "arch_add_fog" => &["add-node", "--status", "fog"],
+        "arch_deactivate" => &["deactivate"],
+        "arch_activate" => &["activate"],
+        "arch_fold" => &["fold"],
+        "arch_promote" => &["promote"],
+        "arch_unfold" => &["unfold"],
+        "arch_patch" => &["patch"],
         "arch_verify" => &["verify"],
         "arch_set_node_state" => &["set-node-state"],
         "arch_facts" => &["facts"],
+        "arch_doctor" => &["doctor"],
         "arch_config" => &["config"],
         "arch_graveyard_add" => &["graveyard", "add"],
         "arch_export_ui" => &["export-ui"],
@@ -99,6 +177,10 @@ fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
         "arch_ground" => &["ground"],
         "arch_migrate_records" => &["migrate-records"],
         "arch_export_task" => &["export-task"],
+        "arch_commit_node" => &["commit-node"],
+        "arch_sync_manual" => &["sync-manual"],
+        "arch_reset_node" => &["reset-node"],
+        "arch_fork" => &["fork"],
         _ => return None,
     };
     let mut argv: Vec<String> = base.iter().map(|s| s.to_string()).collect();
@@ -143,6 +225,33 @@ fn run_cli(argv: &[String]) -> Result<String, String> {
 }
 
 fn call_tool(name: &str, args: &Map<String, Value>) -> Value {
+    if name == "arch_apply_receipt" {
+        let Some(receipt) = args.get("receipt") else {
+            return text_result("工具 arch_apply_receipt 缺少必填参数：receipt。".to_string(), true);
+        };
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("arch-receipt-{}-{nanos}.json", std::process::id()));
+        let text = match serde_json::to_string_pretty(receipt) {
+            Ok(text) => text,
+            Err(err) => return text_result(format!("回执序列化失败：{err}"), true),
+        };
+        if let Err(err) = std::fs::write(&path, text) {
+            return text_result(format!("写临时回执失败：{err}"), true);
+        }
+        let mut argv = vec!["apply-receipt".to_string(), path.display().to_string()];
+        if args.get("force").and_then(Value::as_bool).unwrap_or(false) {
+            argv.push("--force".to_string());
+        }
+        let result = run_cli(&argv);
+        let _ = std::fs::remove_file(path);
+        return match result {
+            Ok(text) => text_result(text, false),
+            Err(msg) => text_result(msg, true),
+        };
+    }
     let Some(mut argv) = command_for(name, args) else {
         return text_result(
             format!("[NOT_PORTED] {name} 尚未移植到 Rust 引擎。"),
@@ -236,4 +345,124 @@ pub fn run_stdio() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn scope_maps_to_in_only_for_structural_commands() {
+        assert_eq!(flag_for("arch_focus", "scope").as_deref(), Some("--in"));
+        assert_eq!(flag_for("arch_fold", "scope").as_deref(), Some("--in"));
+        assert_eq!(flag_for("arch_verify", "scope").as_deref(), Some("--scope"));
+        assert_eq!(flag_for("arch_open", "scope").as_deref(), Some("--scope"));
+        assert_eq!(flag_for("arch_rescope", "scope").as_deref(), Some("--scope"));
+    }
+
+    #[test]
+    fn field_aliases_match_cli_flags() {
+        assert_eq!(flag_for("arch_collapse", "node_type").as_deref(), Some("--type"));
+        assert_eq!(flag_for("arch_export_ui", "out_path").as_deref(), Some("--out"));
+        assert_eq!(flag_for("arch_doctor", "apply").as_deref(), Some("--yes"));
+        assert_eq!(flag_for("arch_commit_node", "file_paths").as_deref(), Some("--file-path"));
+        assert_eq!(flag_for("arch_fold", "super_id").as_deref(), Some("--id"));
+        assert_eq!(flag_for("arch_fold", "node_ids").as_deref(), Some("--nodes"));
+    }
+
+    #[test]
+    fn fold_node_ids_become_one_comma_separated_argument() {
+        let args = serde_json::json!({
+            "node_ids": ["a", "b", "c"],
+            "super_id": "sub",
+            "label": "模块",
+            "spec": "负责模块边界",
+            "scope": "parent"
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+        let argv = translate_args("arch_fold", &args);
+        assert!(argv.windows(2).any(|pair| pair == ["--nodes", "a,b,c"]));
+        assert!(argv.windows(2).any(|pair| pair == ["--id", "sub"]));
+        assert!(argv.windows(2).any(|pair| pair == ["--in", "parent"]));
+    }
+
+    #[test]
+    fn unfold_attach_and_patch_ops_are_serialized() {
+        let unfold = serde_json::json!({"node_id": "sub", "attach": {"north": "child_a", "south": "child_b"}})
+            .as_object()
+            .cloned()
+            .unwrap();
+        let argv = translate_args("arch_unfold", &unfold);
+        assert!(argv.windows(2).any(|pair| pair == ["--attach", "north=child_a,south=child_b"]));
+
+        let patch = serde_json::json!({"ops": [{"op": "add_edge", "from": "a", "to": "b"}]})
+            .as_object()
+            .cloned()
+            .unwrap();
+        let argv = translate_args("arch_patch", &patch);
+        let pos = argv.iter().position(|item| item == "--ops").expect("--ops 应存在");
+        let parsed: Value = serde_json::from_str(&argv[pos + 1]).unwrap();
+        assert_eq!(parsed[0]["op"], "add_edge");
+    }
+
+    #[test]
+    fn add_fog_is_add_node_with_forced_status() {
+        let args = serde_json::json!({"node_id": "idea", "label": "想法", "spec": "以后再做"})
+            .as_object()
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            command_for("arch_add_fog", &args),
+            Some(strings(&["add-node", "--status", "fog"]))
+        );
+    }
+
+    #[test]
+    fn every_ported_tool_has_a_command_mapping() {
+        let args = Map::new();
+        for tool in [
+            "arch_init",
+            "arch_focus",
+            "arch_collapse",
+            "arch_connect",
+            "arch_disconnect",
+            "arch_set_edge_contract",
+            "arch_add_node",
+            "arch_add_fog",
+            "arch_deactivate",
+            "arch_activate",
+            "arch_fold",
+            "arch_promote",
+            "arch_unfold",
+            "arch_patch",
+            "arch_verify",
+            "arch_set_node_state",
+            "arch_open",
+            "arch_facts",
+            "arch_status",
+            "arch_doctor",
+            "arch_migrate_records",
+            "arch_graveyard_add",
+            "arch_rescope",
+            "arch_legacy",
+            "arch_config",
+            "arch_ground",
+            "arch_export_task",
+            "arch_commit_node",
+            "arch_sync_manual",
+            "arch_reset_node",
+            "arch_fork",
+            "arch_export_ui",
+        ] {
+            assert!(command_for(tool, &args).is_some(), "{tool} 缺少命令映射");
+        }
+        assert_eq!(command_for("arch_apply_receipt", &args), None);
+        assert_eq!(command_for("arch_bootstrap", &args), None);
+    }
 }
