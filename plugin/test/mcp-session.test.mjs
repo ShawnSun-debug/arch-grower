@@ -76,15 +76,16 @@ test('引擎校验失败经 MCP 原样报错（spec 超长）', async () => {
   }
 })
 
-test('缺 arch_mcp.py 的老项目自动回退 CLI', async () => {
+test('缺 arch_mcp.py 的老项目仍使用包内 Rust 引擎', async () => {
   const dir = makeProject()
   unlinkSync(join(dir, '.arch', 'scripts', 'arch_mcp.py'))
   const caller = createCaller(dir, python)
   try {
     const result = await caller.call('arch_status', {})
     assert.match(result.content, /项目状态|stage|节点/)
-    assert.equal(caller.close, undefined, '回退路径没有常驻进程可回收')
+    assert.equal(typeof caller.close, 'function', '包内引擎应使用常驻 MCP')
   } finally {
+    caller.close?.()
     cleanup(dir)
   }
 })
@@ -119,11 +120,12 @@ test('外部状态目录：按全局索引找到服务端并可用', async () =>
 
 test('没初始化 .arch 的项目给出可操作的报错', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'archmcp-'))
+  const caller = createCaller(dir, python)
   try {
     assert.equal(existsSync(join(dir, '.arch')), false)
-    const caller = createCaller(dir, python)
-    await assert.rejects(() => caller.call('arch_status', {}), /没有可用的 arch-grower 状态目录/)
+    await assert.rejects(() => caller.call('arch_status', {}), /不存在|先运行 init|未初始化/)
   } finally {
+    caller.close?.()
     cleanup(dir)
   }
 })

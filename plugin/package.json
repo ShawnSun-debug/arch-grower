@@ -12,11 +12,16 @@
     "./client": {
       "types": "./lib/client/index.d.ts",
       "import": "./lib/client/index.js"
+    },
+    "./engine": {
+      "types": "./lib/engine.d.ts",
+      "import": "./lib/engine.js"
     }
   },
   "files": [
     "lib",
     "skills",
+    "bin",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"
@@ -58,7 +63,11 @@
     "sync-skills": "node scripts/sync-skills.mjs",
     "build": "npm run sync-skills && tsc -p tsconfig.json",
     "test": "node --test test/*.test.mjs",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "assemble-engine": "node scripts/assemble-binary.mjs",
+    "pretest": "npm run build && npm run assemble-engine",
+    "prepack": "npm run build && npm run assemble-engine",
+    "smoke:package": "node test/package-smoke.mjs"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
