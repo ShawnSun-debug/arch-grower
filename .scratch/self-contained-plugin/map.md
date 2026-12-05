@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [08 patch 原子批处理](issues/08-patch-batch.md)
+- [09 doctor 健康检查](issues/09-doctor-health.md)
 
 ## Fog
 

@@ -36,7 +36,6 @@ fn golden(name: &str) -> String {
 
 #[test]
 fn fold_matches_python_bytes_and_output() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "fold");
     std::fs::write(dir.join("SEED.md"), "# 项目初始意图 (SEED)\n\nfold golden\n").unwrap();
     for nid in ["entry_input", "core_transform", "final_output"] {
@@ -99,7 +98,6 @@ fn fold_matches_python_bytes_and_output() {
 
 #[test]
 fn fold_rejects_holes_and_disconnected_members() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "fold-errors");
     let project = Project::load(&dir).unwrap();
     let err = subsystem::fold(
@@ -120,7 +118,6 @@ fn fold_rejects_holes_and_disconnected_members() {
 
 #[test]
 fn fold_rejects_unsettled_disconnected_and_cycle_creating_members() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "fold-errors-2");
     let project = Project::load(&dir).unwrap();
     let args = |ids: &[&str]| FoldArgs {
@@ -262,7 +259,6 @@ fn fold_rejects_unsettled_disconnected_and_cycle_creating_members() {
 
 #[test]
 fn folded_super_node_blocks_direct_node_operations() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "fold-blocks");
     for nid in ["entry_input", "core_transform", "final_output"] {
         arch_grower::ops::collapse(
@@ -317,7 +313,6 @@ fn folded_super_node_blocks_direct_node_operations() {
 
 #[test]
 fn focus_in_folded_subsystem_matches_python() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("fold", "focus-in");
     let project = Project::load(&dir).unwrap();
     let out = arch_grower::focus::focus_scoped(&project, None, "proc");
@@ -326,7 +321,6 @@ fn focus_in_folded_subsystem_matches_python() {
 
 #[test]
 fn promote_matches_python_bytes_and_output() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "promote");
     std::fs::write(dir.join("SEED.md"), "# 项目初始意图 (SEED)\n\npromote golden\n").unwrap();
     for nid in ["entry_input", "final_output"] {
@@ -380,7 +374,6 @@ fn collapse_node(dir: &std::path::Path, nid: &str) {
 
 #[test]
 fn promote_builds_star_and_ring_skeletons() {
-    std::env::set_var("ARCH_SHADOW", "off");
     for (topology, ids, hub, ports) in [
         ("star", ["core_hub","spoke_a","spoke_b"], "core_hub", ("core_hub_hub","core_hub_hub")),
         ("ring", ["perceive","decide","act"], "decide", ("decide_perceive","decide_act")),
@@ -407,7 +400,6 @@ fn promote_builds_star_and_ring_skeletons() {
 
 #[test]
 fn promote_rejects_fog_implemented_and_too_deep_nodes() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "promote-guards");
     arch_grower::ops::add_node(&dir, &arch_grower::ops::AddNodeArgs {
         id: "idea".into(), label: "想法".into(), spec: "一句话职责".into(), status: "fog".into(),
@@ -432,7 +424,6 @@ fn promote_rejects_fog_implemented_and_too_deep_nodes() {
 
 #[test]
 fn promote_moves_bound_files_to_core_child() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "promote-files");
     collapse_node(&dir, "core_transform");
     let mut graph = Project::load(&dir).unwrap().graph;
@@ -451,7 +442,6 @@ fn promote_moves_bound_files_to_core_child() {
 
 #[test]
 fn unfold_round_trip_matches_python() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("fold", "unfold");
     std::fs::write(dir.join("SEED.md"), "# 项目初始意图 (SEED)\n\nunfold golden\n").unwrap();
     let project = Project::load(&dir).unwrap();
@@ -462,7 +452,6 @@ fn unfold_round_trip_matches_python() {
 
 #[test]
 fn unfold_needs_attach_for_ambiguous_new_edges_and_leaves_disk_untouched() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("fold", "unfold-attach");
     // 用 proc 的双出口：先让 core_transform 有一条旁路 final，再在 proc 后新增 archive。
     let mut graph = Project::load(&dir).unwrap().graph;
@@ -492,7 +481,6 @@ fn unfold_needs_attach_for_ambiguous_new_edges_and_leaves_disk_untouched() {
 
 #[test]
 fn nested_fold_round_trip_restores_exact_graph() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "nested-unfold");
     for nid in ["entry_input", "core_transform", "final_output"] { collapse_node(&dir, nid); }
     let project = Project::load(&dir).unwrap();
@@ -519,7 +507,6 @@ fn nested_fold_round_trip_restores_exact_graph() {
 
 #[test]
 fn scoped_fold_and_unfold_remap_parent_ports() {
-    std::env::set_var("ARCH_SHADOW", "off");
     let dir = fresh_copy("ops-init", "scoped-unfold");
     for nid in ["entry_input", "final_output"] { collapse_node(&dir, nid); }
     let project = Project::load(&dir).unwrap();
@@ -545,4 +532,87 @@ fn scoped_fold_and_unfold_remap_parent_ports() {
     let graph = Project::load(&dir).unwrap().graph;
     let sub = graph["nodes"].as_array().unwrap().iter().find(|n| n["id"] == "core_transform").unwrap();
     assert_eq!(sub["entry_children"][0], "core_transform_in", "sub={}", serde_json::to_string_pretty(sub).unwrap());
+}
+
+#[test]
+fn patch_applies_all_ops_with_one_revision() {
+    let dir = fresh_copy("ops-init", "patch-atomic");
+    let project = Project::load(&dir).unwrap();
+    let before = project.graph.clone();
+    let ops = serde_json::json!([
+        {"op": "add_node", "id": "cache", "label": "缓存", "spec": "减轻后端压力", "status": "solid"},
+        {"op": "add_edge", "from": "core_transform", "to": "cache", "contract": "CacheKey"},
+        {"op": "update_node", "id": "cache", "set": {"stage": "v1"}},
+        {"op": "update_edge", "from": "core_transform", "to": "cache", "contract": "CacheKeyV2"}
+    ]);
+    let out = subsystem::patch(&project, &subsystem::PatchArgs { ops, scope: String::new() }).unwrap();
+    assert!(out.contains("应用 4 个底层操作"));
+    assert!(out.contains("+ 节点 cache"));
+    let after = Project::load(&dir).unwrap().graph;
+    assert_eq!(after["step"].as_i64().unwrap(), before["step"].as_i64().unwrap() + 1);
+    assert_eq!(after["rev"].as_i64().unwrap(), before["rev"].as_i64().unwrap() + 1);
+    assert!(after["nodes"].as_array().unwrap().iter().any(|n| n["id"] == "cache" && n["stage"] == "v1"));
+    assert!(after["edges"].as_array().unwrap().iter().any(|e| e["to"] == "cache" && e["contract"] == "CacheKeyV2"));
+}
+
+#[test]
+fn patch_is_all_or_nothing_when_a_later_op_fails() {
+    let dir = fresh_copy("ops-init", "patch-rollback");
+    let before = std::fs::read(dir.join("graph.json")).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let ops = serde_json::json!([
+        {"op": "add_node", "id": "temp", "label": "临时"},
+        {"op": "remove_edge", "from": "no_such", "to": "entry_input"}
+    ]);
+    let err = subsystem::patch(&project, &subsystem::PatchArgs { ops, scope: String::new() }).unwrap_err();
+    assert!(err.contains("不存在"), "{err}");
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), before, "失败时不得写盘");
+}
+
+#[test]
+fn patch_rejects_unknown_ops_and_super_node_edits() {
+    let dir = fresh_copy("fold", "patch-guards");
+    let project = Project::load(&dir).unwrap();
+    let err = subsystem::patch(&project, &subsystem::PatchArgs { ops: serde_json::json!([{"op": "drop_database"}]), scope: String::new() }).unwrap_err();
+    assert!(err.contains("op 只能是"), "{err}");
+    let err = subsystem::patch(&project, &subsystem::PatchArgs { ops: serde_json::json!([{"op": "remove_node", "id": "proc"}]), scope: String::new() }).unwrap_err();
+    assert!(err.contains("子系统"), "{err}");
+    let err = subsystem::patch(&project, &subsystem::PatchArgs { ops: serde_json::json!([{"op": "update_node", "id": "proc", "set": {"label": "x"}}]), scope: String::new() }).unwrap_err();
+    assert!(err.contains("子系统"), "{err}");
+}
+
+#[test]
+fn patch_reports_records_left_with_orphan_scope() {
+    let dir = fresh_copy("ops-init", "patch-orphans");
+    let rec_path = dir.join("records.json");
+    let mut rec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&rec_path).unwrap()).unwrap();
+    rec["facts"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "GT-99", "text": "关于核心的结论", "constraint": "", "detail": "",
+        "scope": ["core_transform"], "source": "", "date": "2026-01-01"
+    }));
+    std::fs::write(&rec_path, serde_json::to_string_pretty(&rec).unwrap()).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = subsystem::patch(&project, &subsystem::PatchArgs {
+        ops: serde_json::json!([{"op": "remove_node", "id": "core_transform"}]), scope: String::new(),
+    }).unwrap();
+    assert!(out.contains("作用域仍指向已删除的节点"), "{out}");
+    assert!(out.contains("GT-99"), "{out}");
+    assert!(out.contains("arch rescope"), "{out}");
+}
+
+#[test]
+fn patch_matches_python_golden() {
+    let dir = fresh_copy("ops-init", "patch-golden");
+    // 用与 Python golden 相同的 init seed 作为起点。
+    std::fs::write(dir.join("SEED.md"), "# 项目初始意图 (SEED)\n\npatch golden\n").unwrap();
+    let project = Project::load(&dir).unwrap();
+    let ops = serde_json::json!([
+        {"op": "add_node", "id": "cache", "label": "缓存", "spec": "减轻后端压力", "status": "solid"},
+        {"op": "add_edge", "from": "core_transform", "to": "cache", "contract": "CacheKey"},
+        {"op": "update_node", "id": "cache", "set": {"stage": "v1"}},
+        {"op": "update_edge", "from": "core_transform", "to": "cache", "contract": "CacheKeyV2"}
+    ]);
+    let out = subsystem::patch(&project, &subsystem::PatchArgs { ops, scope: String::new() }).unwrap();
+    assert_eq!(format!("{out}\n"), golden("patch-stdout.txt"));
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), std::fs::read(tests_root().join("golden").join("patch-graph.json")).unwrap());
 }

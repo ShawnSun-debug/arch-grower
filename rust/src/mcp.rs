@@ -416,6 +416,18 @@ mod tests {
     }
 
     #[test]
+    fn patch_ops_become_one_json_argument() {
+        let args = serde_json::json!({"ops": [{"op": "add_node", "id": "x", "label": "X"}], "scope": "sub"})
+            .as_object().cloned().unwrap();
+        let argv = translate_args("arch_patch", &args);
+        let pos = argv.iter().position(|a| a == "--ops").expect("--ops");
+        let parsed: Value = serde_json::from_str(&argv[pos + 1]).unwrap();
+        assert_eq!(parsed[0]["op"], "add_node");
+        assert!(argv.windows(2).any(|pair| pair == ["--in", "sub"]));
+        assert!(!argv.iter().any(|a| a == "ops" || a == "scope"));
+    }
+
+    #[test]
     fn add_fog_is_add_node_with_forced_status() {
         let args = serde_json::json!({"node_id": "idea", "label": "想法", "spec": "以后再做"})
             .as_object()

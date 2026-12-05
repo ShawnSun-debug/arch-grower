@@ -202,6 +202,21 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("patch") => {
+            let ops_text = take_option(&mut args, "--ops").unwrap_or_default();
+            let scope = take_option(&mut args, "--in").unwrap_or_default();
+            let ops = match serde_json::from_str(&ops_text) {
+                Ok(value) => value,
+                Err(err) => { eprintln!("ERROR: patch 操作不是合法 JSON：{err}"); return ExitCode::FAILURE; }
+            };
+            match open_project(state_dir) {
+                Ok(project) => match subsystem::patch(&project, &subsystem::PatchArgs { ops, scope }) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("unfold") => {
             let attach = take_option(&mut args, "--attach").unwrap_or_default();
             let mut pairs = std::collections::HashMap::new();

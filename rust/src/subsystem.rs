@@ -796,3 +796,225 @@ pub fn resolve_scope_mut<'a>(graph: &'a mut Value, scope: &str) -> Result<&'a mu
     let nodes = graph.get_mut("nodes").and_then(Value::as_array_mut).ok_or_else(|| "graph.nodes 缺失。".to_string())?;
     find(nodes, scope)?.ok_or_else(|| format!("子系统作用域 {} 不存在。", scope))
 }
+
+// ---------------------------------------------------------------------------
+// patch：低层批处理（all or nothing）
+// ---------------------------------------------------------------------------
+
+const PATCH_OPS: [&str; 6] = ["add_node", "update_node", "remove_node", "add_edge", "update_edge", "remove_edge"];
+const PATCH_STATUSES: [&str; 3] = ["hole", "solid", "fog"];
+const PATCH_FIELDS: [&str; 6] = ["label", "spec", "status", "type", "stage", "role"];
+
+fn patch_node_fields(fields: &Map<String, Value>, where_: &str) -> Result<Map<String, Value>, String> {
+    let mut out = Map::new();
+    for (key, value) in fields {
+        if !PATCH_FIELDS.contains(&key.as_str()) {
+            return Err(format!("{}：不允许通过 patch 修改字段 {}。可改字段：{}；子系统结构请用 fold / promote / unfold，实现文件用 commit-node / set-node-state。", where_, key, PATCH_FIELDS.join(" / ")));
+        }
+        out.insert(key.clone(), value.clone());
+    }
+    if let Some(status) = out.get("status").and_then(Value::as_str) {
+        if !PATCH_STATUSES.contains(&status) {
+            return Err(format!("{}：status 只能是 {}。", where_, PATCH_STATUSES.join(" / ")));
+        }
+    }
+    if out.get("type").and_then(Value::as_str) == Some("super_node") {
+        return Err(format!("{}：超级节点只能通过 arch_fold 折叠子图或 arch_promote 升级子系统生成，不能用 patch 指定类型。", where_));
+    }
+    if let Some(role) = out.get("role").and_then(Value::as_str) {
+        if !["", "entry", "exit", "hub", "spoke"].contains(&role) {
+            return Err(format!("{}：未知节点角色 {}。可选：entry / exit / hub / spoke。", where_, role));
+        }
+    }
+    Ok(out)
+}
+
+fn patch_add_node(container: &mut Value, is_root: bool, op: &Map<String, Value>, where_: &str) -> Result<String, String> {
+    let id = op.get("id").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let label = op.get("label").and_then(Value::as_str).unwrap_or("");
+    if id.is_empty() || label.is_empty() { return Err(format!("{}：add_node 需要 id 与 label。", where_)); }
+    let fields: Map<String, Value> = op.iter().filter(|(k, _)| k.as_str() != "op" && k.as_str() != "id").map(|(k, v)| (k.clone(), v.clone())).collect();
+    let fields = patch_node_fields(&fields, where_)?;
+    let key = if is_root { "nodes" } else { "children" };
+    let items = container.get_mut(key).and_then(Value::as_array_mut).ok_or_else(|| format!("容器缺少 {key}"))?;
+    if items.iter().any(|n| text(n, "id") == id) { return Err(format!("{}：节点 {} 已存在。", where_, id)); }
+    let mut node = Map::new();
+    node.insert("id".into(), json!(id));
+    node.insert("label".into(), json!(label));
+    node.insert("status".into(), fields.get("status").cloned().unwrap_or(json!("hole")));
+    node.insert("type".into(), fields.get("type").cloned().unwrap_or(json!("port")));
+    node.insert("stage".into(), fields.get("stage").cloned().unwrap_or(json!("")));
+    node.insert("spec".into(), fields.get("spec").cloned().unwrap_or(json!("")));
+    node.insert("file_path".into(), json!(""));
+    node.insert("last_tag".into(), json!(""));
+    if let Some(role) = fields.get("role").and_then(Value::as_str).filter(|r| !r.is_empty()) { node.insert("role".into(), json!(role)); }
+    let status = node["status"].as_str().unwrap_or("hole").to_string();
+    items.push(Value::Object(node));
+    Ok(format!("+ 节点 {} ({})", id, status))
+}
+
+fn patch_update_node(container: &mut Value, is_root: bool, op: &Map<String, Value>, where_: &str) -> Result<String, String> {
+    let id = op.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let set = op.get("set").and_then(Value::as_object).cloned().unwrap_or_default();
+    let fields = patch_node_fields(&set, where_)?;
+    if fields.is_empty() { return Err(format!("{}：update_node 需要非空的 set。", where_)); }
+    let key = if is_root { "nodes" } else { "children" };
+    let items = container.get_mut(key).and_then(Value::as_array_mut).ok_or_else(|| format!("容器缺少 {key}"))?;
+    let node = items.iter_mut().find(|n| text(n, "id") == id).ok_or_else(|| format!("{}：节点 {} 不存在。", where_, id))?;
+    if text(node, "status") == "super_node" { return Err(format!("{}：{} 是子系统，patch 不修改子系统节点。", where_, id)); }
+    for (k, v) in &fields {
+        if k == "role" && v.as_str().unwrap_or("").is_empty() { node.as_object_mut().unwrap().remove("role"); }
+        else { node[k] = v.clone(); }
+    }
+    let mut names: Vec<&str> = fields.keys().map(String::as_str).collect(); names.sort();
+    Ok(format!("~ 节点 {}：{}", id, names.join(", ")))
+}
+
+fn patch_remove_node(container: &mut Value, is_root: bool, op: &Map<String, Value>, where_: &str) -> Result<String, String> {
+    let id = op.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    let nkey = if is_root { "nodes" } else { "children" };
+    let ekey = if is_root { "edges" } else { "inner_edges" };
+    let items_snapshot = container.get(nkey).and_then(Value::as_array).cloned().unwrap_or_default();
+    let node = items_snapshot.iter().find(|n| text(n, "id") == id).ok_or_else(|| format!("{}：节点 {} 不存在。", where_, id))?;
+    if text(node, "status") == "super_node" { return Err(format!("{}：{} 是子系统，请先 unfold 再删除其中的节点。", where_, id)); }
+    let edges = container.get(ekey).and_then(Value::as_array).cloned().unwrap_or_default();
+    let dropped = edges.iter().filter(|e| text(e, "from") == id || text(e, "to") == id).count();
+    let remaining: Vec<Value> = edges.into_iter().filter(|e| text(e, "from") != id && text(e, "to") != id).collect();
+    let kept_nodes: Vec<Value> = items_snapshot.into_iter().filter(|n| text(n, "id") != id).collect();
+    container.as_object_mut().unwrap().insert(nkey.to_string(), Value::Array(kept_nodes));
+    container.as_object_mut().unwrap().insert(ekey.to_string(), Value::Array(remaining));
+    Ok(format!("- 节点 {}（连带 {} 条连线）", id, dropped))
+}
+
+fn patch_add_edge(container: &mut Value, is_root: bool, op: &Map<String, Value>, where_: &str) -> Result<String, String> {
+    let key = if is_root { "edges" } else { "inner_edges" };
+    let u = op.get("from").and_then(Value::as_str).unwrap_or("").to_string();
+    let v = op.get("to").and_then(Value::as_str).unwrap_or("").to_string();
+    if u == v { return Err(format!("{}：不支持自环。", where_)); }
+    let kind = op.get("kind").and_then(Value::as_str).unwrap_or("primary");
+    let kind = crate::ops::validate_edge_kind(kind)?;
+    let nkey = if is_root { "nodes" } else { "children" };
+    let items = container.get(nkey).and_then(Value::as_array).cloned().unwrap_or_default();
+    for id in [&u, &v] { if !items.iter().any(|n| text(n, "id") == id.as_str()) { return Err(format!("{}：节点 {} 不存在。", where_, id)); } }
+    let edges = container.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let between: Vec<&Value> = edges.iter().filter(|e| (text(e, "from") == u && text(e, "to") == v) || (text(e, "from") == v && text(e, "to") == u)).collect();
+    if between.iter().any(|e| edge_kind(e) == "bidirectional") { return Err(format!("{}：{} 与 {} 之间已有双向连线。", where_, u, v)); }
+    if kind != "bidirectional" && between.iter().any(|e| text(e, "from") == u && text(e, "to") == v) { return Err(format!("{}：连线 {} -> {} 已存在。", where_, u, v)); }
+    let mut edge = Map::new(); edge.insert("from".into(), json!(u)); edge.insert("to".into(), json!(v)); edge.insert("contract".into(), op.get("contract").cloned().unwrap_or(json!("TBD")));
+    if kind != "primary" { edge.insert("kind".into(), json!(kind)); }
+    let mut next = edges; next.push(Value::Object(edge));
+    container.as_object_mut().unwrap().insert(key.to_string(), Value::Array(merge_bidirectional_pairs(next)));
+    Ok(format!("+ 连线 {} -> {} ({})", u, v, kind))
+}
+
+fn patch_update_edge(container: &mut Value, is_root: bool, op: &Map<String, Value>, where_: &str) -> Result<String, String> {
+    let key = if is_root { "edges" } else { "inner_edges" };
+    let u = op.get("from").and_then(Value::as_str).unwrap_or("").to_string();
+    let v = op.get("to").and_then(Value::as_str).unwrap_or("").to_string();
+    let edges = container.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let idx = edges.iter().position(|e| (text(e, "from") == u && text(e, "to") == v) || (edge_kind(e) == "bidirectional" && text(e, "from") == v && text(e, "to") == u))
+        .ok_or_else(|| format!("{}：连线 {} -> {} 不存在。", where_, u, v))?;
+    let new_kind = op.get("kind").and_then(Value::as_str).unwrap_or("");
+    if !op.contains_key("contract") && new_kind.is_empty() { return Err(format!("{}：update_edge 需要 contract 或 kind。", where_)); }
+    let kind = if new_kind.is_empty() { String::new() } else { crate::ops::validate_edge_kind(new_kind)? };
+    let mut edge = edges[idx].clone();
+    let contract = op.get("contract").cloned().unwrap_or_else(|| edge.get("contract").cloned().unwrap_or(json!("TBD")));
+    edge["contract"] = contract;
+    if !kind.is_empty() {
+        if kind == "primary" { edge.as_object_mut().unwrap().remove("kind"); } else { edge["kind"] = json!(kind); }
+        if let Some(members) = edge.get_mut("members").and_then(Value::as_array_mut) {
+            for m in members { if kind == "primary" { m.as_object_mut().unwrap().remove("kind"); } else { m["kind"] = json!(kind); } }
+        }
+    }
+    let mut next = edges; next[idx] = edge;
+    container.as_object_mut().unwrap().insert(key.to_string(), Value::Array(merge_bidirectional_pairs(next)));
+    Ok(format!("~ 连线 {} -> {}", u, v))
+}
+
+fn patch_remove_edge(container: &mut Value, is_root: bool, op: &Map<String, Value>, where_: &str) -> Result<String, String> {
+    let key = if is_root { "edges" } else { "inner_edges" };
+    let u = op.get("from").and_then(Value::as_str).unwrap_or("").to_string();
+    let v = op.get("to").and_then(Value::as_str).unwrap_or("").to_string();
+    let edges = container.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let idx = edges.iter().position(|e| text(e, "from") == u && text(e, "to") == v).ok_or_else(|| format!("{}：连线 {} -> {} 不存在。", where_, u, v))?;
+    let mut next = edges; next.remove(idx);
+    container.as_object_mut().unwrap().insert(key.to_string(), Value::Array(next));
+    Ok(format!("- 连线 {} -> {}", u, v))
+}
+
+fn orphan_scope_report(project: &Project, removed: &[String]) -> String {
+    let gone: HashSet<&str> = removed.iter().map(String::as_str).filter(|s| !s.is_empty()).collect();
+    if gone.is_empty() { return String::new(); }
+    let Some(records) = project.records.as_ref() else { return String::new(); };
+    let mut hits = Vec::new();
+    for (bucket, label) in [("facts", "事实"), ("open_items", "待办项")] {
+        for item in records.get(bucket).and_then(Value::as_array).into_iter().flatten() {
+            let stale: Vec<String> = item.get("scope").and_then(Value::as_array).into_iter().flatten()
+                .filter_map(Value::as_str).filter(|s| gone.contains(s)).map(str::to_string).collect();
+            if !stale.is_empty() {
+                hits.push(format!("{}（{}，作用域 {}）", text(item, "id"), label, stale.join(", ")));
+            }
+        }
+    }
+    if hits.is_empty() { return String::new(); }
+    format!("\n\n注意：以下记录的作用域仍指向已删除的节点，它们不会再出现在任何 focus 里：\n  - {}\n  用 arch rescope --id <记录ID> --scope <新作用域> 修正；已过时的旧结论用 arch verify --supersedes 取代。", hits.join("\n  - "))
+}
+
+pub struct PatchArgs { pub ops: Value, pub scope: String }
+
+pub fn patch(project: &Project, args: &PatchArgs) -> Result<String, String> {
+    let ops: Vec<Value> = match &args.ops {
+        Value::String(s) => serde_json::from_str(s).map_err(|e| format!("patch 操作不是合法 JSON：{e}"))?,
+        Value::Array(items) => items.clone(),
+        Value::Object(map) => {
+            if let Some(items) = map.get("ops").and_then(Value::as_array) { items.clone() } else { vec![args.ops.clone()] }
+        }
+        _ => Vec::new(),
+    };
+    if ops.is_empty() { return Err("patch 需要非空的操作列表。".to_string()); }
+    for (i, op) in ops.iter().enumerate() {
+        let obj = op.as_object();
+        let name = obj.and_then(|o| o.get("op")).and_then(Value::as_str).unwrap_or("");
+        if obj.is_none() || !PATCH_OPS.contains(&name) {
+            return Err(format!("第 {} 个操作无效：{}。op 只能是 {}。", i + 1, op.to_string().chars().take(120).collect::<String>(), PATCH_OPS.join(" / ")));
+        }
+    }
+    let mut graph = project.graph.clone();
+    let is_root = args.scope.is_empty();
+    let mut lines = Vec::new();
+    let feedback_ok = project.config_bool("allow_feedback", true);
+    for (i, op) in ops.iter().enumerate() {
+        let obj = op.as_object().unwrap();
+        let name = obj.get("op").and_then(Value::as_str).unwrap_or("");
+        let where_ = format!("第 {} 个操作 ({})", i + 1, name);
+        if obj.get("kind").and_then(Value::as_str) == Some("feedback") && !feedback_ok {
+            return Err(format!("{}：当前项目 preset 禁止回流边 (allow_feedback=false)。", where_));
+        }
+        let container = resolve_scope_mut(&mut graph, &args.scope)?;
+        let line = match name {
+            "add_node" => patch_add_node(container, is_root, obj, &where_)?,
+            "update_node" => patch_update_node(container, is_root, obj, &where_)?,
+            "remove_node" => patch_remove_node(container, is_root, obj, &where_)?,
+            "add_edge" => patch_add_edge(container, is_root, obj, &where_)?,
+            "update_edge" => patch_update_edge(container, is_root, obj, &where_)?,
+            "remove_edge" => patch_remove_edge(container, is_root, obj, &where_)?,
+            _ => unreachable!(),
+        };
+        lines.push(line);
+    }
+    let step = graph.get("step").and_then(Value::as_i64).unwrap_or(0) + 1;
+    graph["step"] = json!(step);
+    // patch 始终 strict：即使 ARCH_INVARIANTS=warn 也不能写坏结构。
+    invariants::enforce(&graph, &project.config, "strict")?;
+    let rev = graph.get("rev").and_then(Value::as_i64).unwrap_or(0) + 1;
+    graph["rev"] = json!(rev);
+    let tag = format!("patch-s{:02}", step);
+    state::write_json_atomic(&project.dir.join("graph.json"), &graph)?;
+    let msg = format!("patch {} ops{}", ops.len(), if args.scope.is_empty() { String::new() } else { format!(" in {}", args.scope) });
+    shadow::commit(&project.dir, &tag, &msg)?;
+    let project_after = Project { dir: project.dir.clone(), graph, records: project.records.clone(), config: project.config.clone() };
+    let removed: Vec<String> = ops.iter().filter(|o| o.get("op").and_then(Value::as_str) == Some("remove_node"))
+        .filter_map(|o| o.get("id").and_then(Value::as_str).map(str::to_string)).collect();
+    let prefix = if args.scope.is_empty() { "顶层".to_string() } else { format!("子系统 {}", args.scope) };
+    Ok(format!("已在{}应用 {} 个底层操作，快照 {}：\n  {}{}\n\n{}", prefix, ops.len(), tag, lines.join("\n  "), orphan_scope_report(&project_after, &removed), focus::focus_scoped(&project_after, None, &args.scope)))
+}
