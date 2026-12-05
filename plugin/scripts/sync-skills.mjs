@@ -11,6 +11,13 @@ const target = fileURLToPath(new URL("../skills/arch-grower/", import.meta.url))
 const skillsRoot = fileURLToPath(new URL("../skills/", import.meta.url))
 
 // sync_skill.py 要求目标目录已存在；生成目录是构建产物，先建好再让它填。
+//
+// 每次同步前清空整个生成目录：清单是「该有哪些文件」的完整声明，
+// 只删清单里点名的旧文件会在清单收缩时留下孤儿——例如 Python 引擎
+// 移除后，skills/*/scripts/ 里的旧副本仍会被打进 npm 包。
+if (process.env.ARCH_KEEP_SKILLS !== "1") {
+  rmSync(skillsRoot, { recursive: true, force: true })
+}
 mkdirSync(target, { recursive: true })
 
 function cleanGenerated(dir) {
