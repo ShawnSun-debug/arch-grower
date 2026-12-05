@@ -1184,6 +1184,7 @@ pub fn commit_node(project: &Project, args: &CommitNodeArgs) -> Result<String, S
     check_bound_files(&files)?;
 
     let tag = format!("node-{node_id}-s{:02}", step_next(&graph));
+    let snapshot_files = files.clone();
     {
         let container = resolve(&mut graph, &args.scope)?;
         let node = node_mut(container, &args.scope, node_id)?;
@@ -1192,14 +1193,15 @@ pub fn commit_node(project: &Project, args: &CommitNodeArgs) -> Result<String, S
         node["impl"] = json!("built");
     }
     let shown = files.join(", ");
-    commit(
-        &project.dir,
-        &mut graph,
-        &config,
-        &tag,
-        &format!("implement {node_id} -> {shown}"),
-        None,
-    )?;
+    {
+        let step = step_next(&graph);
+        graph["step"] = json!(step);
+        invariants::enforce(&graph, &config, "")?;
+        let rev = graph.get("rev").and_then(Value::as_i64).unwrap_or(0) + 1;
+        graph["rev"] = json!(rev);
+        state::write_json_atomic(&project.dir.join("graph.json"), &graph)?;
+        shadow::commit_with_paths(&project.dir, &tag, &format!("implement {node_id} -> {shown}"), &snapshot_files)?;
+    }
 
     let level = {
         let container = resolve(&mut graph, &args.scope)?;

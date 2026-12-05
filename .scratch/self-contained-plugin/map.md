@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [10 fork 快照回退](issues/10-fork-snapshots.md)
+- [11 跨平台发布包](issues/11-release-packaging.md)
 
 ## Fog
 

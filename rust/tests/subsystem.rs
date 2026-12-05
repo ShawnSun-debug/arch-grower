@@ -688,3 +688,83 @@ fn doctor_healthy_report_matches_python() {
     let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
     assert_eq!(format!("{out}\n"), golden("doctor-healthy.txt"));
 }
+
+fn shadow_project(case: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("arch-rs-fork-{case}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    arch_grower::ops::init(&dir, &dir, &arch_grower::ops::InitArgs {
+        seed: "fork seed".into(), preset: "standard".into(), topology: "pipeline".into(), mode: "advanced".into(),
+    }).unwrap();
+    dir
+}
+
+#[test]
+fn fork_restores_graph_and_keeps_records() {
+    std::env::set_var("ARCH_SHADOW", "on");
+    let dir = shadow_project("records");
+    arch_grower::ops::collapse(&dir, &arch_grower::ops::CollapseArgs {
+        node: "entry_input".into(), label: Some("输入".into()), spec: Some("接收输入".into()),
+        file_path: None, in_contract: None, out_contract: None, node_type: "port".into(), stage: None, role: None, scope: String::new(),
+    }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    arch_grower::ops::verify(&project, &arch_grower::ops::VerifyArgs {
+        fact: "事实".into(), constraint: "约束".into(), scopes: vec!["entry_input".into()], source: None, supersedes: vec![],
+    }).unwrap();
+    arch_grower::ops::open_add(&project, &arch_grower::ops::OpenAddArgs {
+        question: "问题".into(), kind: "research".into(), owner: "agent".into(), scope: String::new(), blocking: false,
+    }).unwrap();
+    let before_cfg = std::fs::read(dir.join("config.json")).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::fork::fork(&project, "arch-step-01").unwrap();
+    assert!(out.contains("已成功安全回滚"), "{out}");
+    assert!(out.contains("已保留所有避坑记录与项目预设"), "{out}");
+    let graph = Project::load(&dir).unwrap().graph;
+    assert_eq!(graph["step"].as_i64().unwrap(), 1);
+    let rec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("records.json")).unwrap()).unwrap();
+    assert!(rec["facts"].as_array().unwrap().iter().any(|f| f["text"] == "事实"));
+    assert!(rec["open_items"].as_array().unwrap().iter().any(|o| o["question"] == "问题"));
+    assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), before_cfg);
+    assert!(std::fs::read_to_string(dir.join("ground_truth.md")).unwrap().contains("约束"));
+}
+
+#[test]
+fn fork_requires_shadow_and_existing_tag() {
+    let dir = fresh_copy("ops-init", "fork-guards");
+    std::env::set_var("ARCH_SHADOW", "off");
+    let project = Project::load(&dir).unwrap();
+    let err = arch_grower::fork::fork(&project, "arch-step-01").unwrap_err();
+    assert!(err.contains("ARCH_SHADOW=off"), "{err}");
+}
+
+#[test]
+fn fork_reports_rewritten_bound_source_files() {
+    std::env::set_var("ARCH_SHADOW", "on");
+    let dir = shadow_project("sources");
+    let old_cwd = std::env::current_dir().unwrap();
+    std::env::set_current_dir(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/impl.rs"), "v1").unwrap();
+    arch_grower::ops::add_node(&dir, &arch_grower::ops::AddNodeArgs {
+        id: "impl".into(), label: "实现".into(), spec: "测试源码回滚".into(), status: "solid".into(),
+        node_type: "port".into(), stage: String::new(), after: "entry_input".into(), before: "final_output".into(),
+        contract: "TBD".into(), role: String::new(), edge_kind: String::new(), scope: String::new(),
+    }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let first_out = arch_grower::lifecycle::commit_node(&project, &arch_grower::lifecycle::CommitNodeArgs {
+        node: "impl".into(), files: vec!["src/impl.rs".into()], scope: String::new(),
+    }).unwrap();
+    let first_tag = first_out.split("影子快照 ").nth(1).and_then(|s| s.split(' ').next()).unwrap_or("node-impl-s05").to_string();
+    // 第二次提交让源码变成 v2；回退到第一次 commit-node 生成的 tag。
+    std::fs::write(dir.join("src/impl.rs"), "v2").unwrap();
+    let project = Project::load(&dir).unwrap();
+    arch_grower::lifecycle::commit_node(&project, &arch_grower::lifecycle::CommitNodeArgs {
+        node: "impl".into(), files: vec!["src/impl.rs".into()], scope: String::new(),
+    }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::fork::fork(&project, &first_tag).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("src/impl.rs")).unwrap(), "v1");
+    assert!(out.contains("源码文件已随图一并回滚"), "{out}");
+    assert!(out.contains("src/impl.rs"), "{out}");
+    std::env::set_current_dir(&old_cwd).unwrap();
+}

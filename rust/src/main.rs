@@ -202,6 +202,16 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("fork") => {
+            let tag = take_option(&mut args, "--tag").or_else(|| args.first().cloned()).unwrap_or_default();
+            match open_project(state_dir) {
+                Ok(project) => match arch_grower::fork::fork(&project, &tag) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("doctor") => {
             let doctor_args = doctor::DoctorArgs {
                 fix: args.iter().any(|a| a == "--fix"),

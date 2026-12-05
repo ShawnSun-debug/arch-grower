@@ -50,14 +50,21 @@ pub fn init(state_dir: &Path) -> Result<(), String> {
 fn git(state_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.env("GIT_DIR", shadow_dir(state_dir))
-        .env("GIT_WORK_TREE", state_dir)
+        .env(
+            "GIT_WORK_TREE",
+            if state_dir.file_name().and_then(|s| s.to_str()) == Some(".arch") {
+                state_dir.parent().unwrap_or(state_dir)
+            } else {
+                state_dir
+            },
+        )
         // 用显式身份，避免依赖用户全局 git 配置（CI 上通常没有）。
         .args(["-c", "user.name=arch-grower", "-c", "user.email=arch@local"]);
     cmd
 }
 
 /// 提交一次快照并打 tag；影子仓库不存在时静默跳过（对齐 `_shadow_enabled`）。
-pub fn commit(state_dir: &Path, tag: &str, message: &str) -> Result<(), String> {
+pub fn commit_with_paths(state_dir: &Path, tag: &str, message: &str, extra: &[String]) -> Result<(), String> {
     if !enabled(state_dir) {
         // Python 在写命令里按需创建影子仓库；ARCH_SHADOW=off 时保持关闭。
         let off = std::env::var("ARCH_SHADOW")
@@ -68,11 +75,32 @@ pub fn commit(state_dir: &Path, tag: &str, message: &str) -> Result<(), String> 
         }
         init(state_dir)?;
     }
-    let existing: Vec<&str> = STATE_FILES
+    let prefix = if state_dir.file_name().and_then(|s| s.to_str()) == Some(".arch") { ".arch/" } else { "" };
+    let mut existing: Vec<String> = STATE_FILES
         .iter()
         .copied()
         .filter(|f| state_dir.join(f).exists())
+        .map(|f| format!("{prefix}{f}"))
         .collect();
+    for path in extra {
+        let raw = path.trim();
+        if raw.is_empty() { continue; }
+        // 源码文件相对 state_dir 的父目录（项目根）给出；转成相对 work tree 的路径。
+        let base = state_dir;
+        let candidate = std::path::Path::new(raw);
+        let resolved = if candidate.is_absolute() { candidate.to_path_buf() } else { std::env::current_dir().unwrap_or_else(|_| base.to_path_buf()).join(candidate) };
+        let rel = resolved.strip_prefix(base).map(|p| p.to_path_buf()).unwrap_or_else(|_| {
+            // state_dir 在项目内：向上找项目根，保留 ../ 形式不行，改用一个兼容路径。
+            resolved.clone()
+        });
+        // 工作树外的文件无法被 git 跟踪；绑定仍然有效（commit-node 负责记录），
+        // 但快照只能包含工作树内路径，不能让整次提交因此失败。
+        if rel.is_absolute() { continue; }
+        if let Some(text) = rel.to_str() {
+            let text = text.replace('\\', "/");
+            if !existing.iter().any(|p| *p == text) { existing.push(text); }
+        }
+    }
     if existing.is_empty() {
         return Ok(());
     }
@@ -108,6 +136,10 @@ pub fn commit(state_dir: &Path, tag: &str, message: &str) -> Result<(), String> 
     Ok(())
 }
 
+pub fn commit(state_dir: &Path, tag: &str, message: &str) -> Result<(), String> {
+    commit_with_paths(state_dir, tag, message, &[])
+}
+
 fn head_sha(state_dir: &Path) -> Option<String> {
     let head = std::fs::read_to_string(shadow_dir(state_dir).join("HEAD")).ok()?;
     let head = head.trim();
@@ -141,4 +173,39 @@ pub fn tag_sha(state_dir: &Path, tag: &str) -> Option<String> {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
+}
+/// 在影子仓库执行 git，返回 (成功, stdout, stderr)。
+/// 调用方负责把失败转成面向用户的中文错误。
+pub fn run_git(state_dir: &Path, args: &[&str]) -> Result<(bool, String, String), String> {
+    let out = git(state_dir)
+        .args(args)
+        .output()
+        .map_err(|e| format!("执行 git 失败：{e}"))?;
+    Ok((
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).trim_end().to_string(),
+        String::from_utf8_lossy(&out.stderr).trim_end().to_string(),
+    ))
+}
+
+/// 列出某个提交里被跟踪的路径（`git ls-tree -r --name-only <rev>`）。
+pub fn ls_tree(state_dir: &Path, rev: &str) -> Vec<String> {
+    match run_git(state_dir, &["ls-tree", "-r", "--name-only", rev]) {
+        Ok((true, stdout, _)) => stdout.lines().map(str::to_string).filter(|l| !l.trim().is_empty()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// `git checkout -b <branch> <from>`。
+pub fn checkout_branch(state_dir: &Path, branch: &str, from: &str) -> Result<(), String> {
+    let (ok, _stdout, stderr) = run_git(state_dir, &["checkout", "-b", branch, from])?;
+    if ok { Ok(()) } else { Err(format!("无法从快照 {} 分叉：{}", from, stderr)) }
+}
+
+/// 当前分支名（fork 的 tag 里会用）。
+pub fn current_branch(state_dir: &Path) -> Option<String> {
+    match run_git(state_dir, &["rev-parse", "--abbrev-ref", "HEAD"]) {
+        Ok((true, stdout, _)) if !stdout.trim().is_empty() && stdout.trim() != "HEAD" => Some(stdout.trim().to_string()),
+        _ => None,
+    }
 }

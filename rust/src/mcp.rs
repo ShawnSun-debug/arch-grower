@@ -55,6 +55,8 @@ fn flag_for(tool: &str, key: &str) -> Option<String> {
         "attach" if tool == "arch_unfold" => return None,
         "ops" if tool == "arch_patch" => return None,
         "fact_id" => "fact",
+        "from_tag" if tool == "arch_fork" => "tag",
+        "tag" if tool == "arch_fork" => "tag",
         "node_id" => "node",
         "from_node" => "from",
         "to_node" => "to",
@@ -456,6 +458,16 @@ mod tests {
         let argv = translate_args("arch_doctor", &args);
         assert!(argv.iter().any(|a| a == "--fix"));
         assert!(argv.iter().any(|a| a == "--yes"));
+    }
+
+    #[test]
+    fn fork_tag_maps_to_cli() {
+        for key in ["tag", "from_tag"] {
+            let args = serde_json::json!({key: "arch-step-01"}).as_object().cloned().unwrap();
+            let argv = translate_args("arch_fork", &args);
+            assert!(argv.windows(2).any(|pair| pair[1] == "arch-step-01"), "{key}: {argv:?}");
+        }
+        assert_eq!(command_for("arch_fork", &Map::new()), Some(strings(&["fork"])));
     }
 
     #[test]
