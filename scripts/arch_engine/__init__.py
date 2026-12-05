@@ -22,6 +22,7 @@ The public API is the op_* functions below; each returns the text shown to
 the agent and raises ArchEngineError with JIT instructions on misuse.
 """
 
+from .archify_ir import op_export_ir
 from .common import EDGE_KINDS, ENGINE_VERSION, NODE_ROLES, PRESETS, TOPOLOGIES, ArchEngineError
 from .dashboard import op_export_ui
 from .fold_ops import op_fold, op_promote, op_unfold
@@ -75,6 +76,7 @@ __all__ = [
     "op_deactivate_node",
     "op_disconnect",
     "op_doctor",
+    "op_export_ir",
     "op_export_task",
     "op_export_ui",
     "op_facts",

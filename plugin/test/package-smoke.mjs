@@ -47,7 +47,7 @@ try {
     "const caller = createCaller(project, 'definitely-no-python')",
     "try {",
     "  const tools = createEngineTools(caller)",
-    "  assert.equal(tools.length, 34)",
+    "  assert.equal(tools.length, 35)",
     "  const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]))",
     "  const init = await byName.arch_init.execute({ seed: '安装包无 Python' })",
     "  assert.match(init.content, /北极星|焦点|当前/)",

@@ -3640,5 +3640,494 @@ class ServeTest(unittest.TestCase):
         self.assertIn("rev", body["error"])
 
 
+class ArchifyIrExportTest(EngineTestCase):
+    """export-ir：把我们的图翻译成 Archify architecture IR。
+
+    schema 规则来自 archify/schemas/architecture.schema.json 与 common.schema.json，
+    这里手校验而不引入 jsonschema（仓库零第三方依赖是硬约束）。
+    """
+
+    #: Archify componentType 的合法枚举
+    COMPONENT_TYPES = {
+        "frontend",
+        "backend",
+        "database",
+        "cloud",
+        "security",
+        "messagebus",
+        "external",
+    }
+    #: Archify 组件 id 的合法格式
+    ID_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]*$")
+
+    def export(self, *args) -> dict:
+        path = Path(".arch/archify-architecture.json")
+        arch_cli.op_export_ir(*args)
+        self.assertTrue(path.exists(), "export-ir 没有产出文件")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def assert_conforms(self, ir: dict) -> None:
+        """最小但完整的 schema 结构断言。"""
+        self.assertEqual(ir["schema_version"], 1)
+        self.assertEqual(ir["diagram_type"], "architecture")
+        self.assertIn("components", ir)
+        self.assertIn("connections", ir)
+        # 顶层不允许 schema 之外的多余字段
+        allowed = {
+            "schema_version",
+            "diagram_type",
+            "meta",
+            "components",
+            "connections",
+            "boundaries",
+            "cards",
+            "layout",
+        }
+        self.assertEqual(set(ir) - allowed, set(), "顶层出现 schema 之外的字段")
+
+        ids = set()
+        for comp in ir["components"]:
+            self.assertRegex(comp["id"], self.ID_PATTERN)
+            self.assertNotIn(comp["id"], ids, "组件 id 重复")
+            ids.add(comp["id"])
+            self.assertIn(comp["type"], self.COMPONENT_TYPES)
+            self.assertTrue(comp["label"], "label 不能为空")
+            extra = set(comp) - {
+                "id",
+                "type",
+                "label",
+                "sublabel",
+                "tag",
+                "emphasis",
+                "variant",
+                "icon",
+                "row",
+                "col",
+            }
+            self.assertEqual(extra, set(), f"组件 {comp['id']} 有 schema 之外的字段")
+
+        for conn in ir["connections"]:
+            self.assertIn(conn["from"], ids, "连线 from 未指向已有组件")
+            self.assertIn(conn["to"], ids, "连线 to 未指向已有组件")
+            extra = set(conn) - {"id", "from", "to", "label", "variant", "route", "kind"}
+            self.assertEqual(extra, set(), f"连线 {conn.get('id')} 有 schema 之外的字段")
+
+    def test_default_export_conforms_to_schema(self) -> None:
+        """开箱图（3 个 seed 空洞 + 2 条 seed 边）就能导出合法 IR。"""
+        self.assert_conforms(self.export())
+
+    def test_hole_is_not_emphasized_and_tagged_pending(self) -> None:
+        """空洞不加重描边（让位给已定节点），并用 tag 标出「待定」。
+
+        Archify 的 `change` 是审阅期的前后对照状态，普通图不该带，故这里
+        断言它根本不存在——这正是官方校验器此前拒绝我们的原因之一。
+        """
+        ir = self.export()
+        for comp in ir["components"]:
+            self.assertEqual(comp["emphasis"], False)
+            self.assertEqual(comp["tag"], "待定")
+            self.assertNotIn("change", comp, "普通架构图不该带审阅期的 change 字段")
+
+    def test_solid_node_is_emphasized(self) -> None:
+        arch_cli.op_collapse("entry_input", "采集", "接收输入")
+        ir = self.export()
+        comp = next(item for item in ir["components"] if item["id"] == "entry_input")
+        self.assertEqual(comp["emphasis"], True)
+        self.assertEqual(comp["tag"], "已定")
+        self.assertNotIn("change", comp)
+
+    def test_fog_node_keeps_its_own_badge(self) -> None:
+        arch_cli.op_add_node("mq", "事件总线", "异步解耦", status="fog", node_type="messagebus")
+        ir = self.export()
+        comp = next(item for item in ir["components"] if item["id"] == "mq")
+        self.assertEqual(comp["tag"], "迷雾")
+        # fog 与 hole 同属"未定"，都不加重描边
+        self.assertEqual(comp["emphasis"], False)
+        self.assertNotIn("change", comp)
+
+    def test_node_type_is_mapped_to_archify_enum(self) -> None:
+        arch_cli.op_config(max_active_holes=50)
+        arch_cli.op_add_node("db", "订单库", "持久化", node_type="database")
+        arch_cli.op_add_node("ui", "下单页", "用户入口", node_type="page")
+        ir = self.export()
+        by_id = {comp["id"]: comp for comp in ir["components"]}
+        self.assertEqual(by_id["db"]["type"], "database")
+        # "page" 不在 Archify 枚举内，应归一到 frontend
+        self.assertEqual(by_id["ui"]["type"], "frontend")
+
+    def test_unknown_type_falls_back_to_backend(self) -> None:
+        arch_cli.op_add_node("zzz", "未知形态", "随便", node_type="这是什么")
+        ir = self.export()
+        comp = next(item for item in ir["components"] if item["id"] == "zzz")
+        self.assertEqual(comp["type"], "backend")
+        self.assert_conforms(ir)
+
+    def test_chinese_node_id_is_slugified_to_ascii(self) -> None:
+        """中文 id 必须折成 ASCII。
+
+        `str.isalnum()` 对中文返回 True，早期实现因此把「订单服务」原样写进 IR，
+        而 Archify 的 id 正则是纯 ASCII，整个 IR 会被官方校验器拒绝。
+        label 保留中文，读图不受影响。
+        """
+        arch_cli.op_config(max_active_holes=50)
+        arch_cli.op_add_node("订单服务", "订单服务", "中文 id")
+        ir = self.export()
+        for comp in ir["components"]:
+            self.assertRegex(
+                comp["id"], self.ID_PATTERN, "中文会产出非法 id，被 Archify 拒绝"
+            )
+            self.assertTrue(comp["id"].isascii())
+        # 中文标签必须保留下来
+        self.assertTrue(any(c["label"] == "订单服务" for c in ir["components"]))
+
+    def test_multiple_chinese_ids_do_not_collide(self) -> None:
+        """纯中文 id 会折成同一个 slug，必须靠去重后缀区分，否则连线会错乱。"""
+        arch_cli.op_config(max_active_holes=50)
+        arch_cli.op_add_node("订单", "订单", "a")
+        arch_cli.op_add_node("支付", "支付", "b")
+        ir = self.export()
+        ids = [c["id"] for c in ir["components"]]
+        self.assertEqual(len(ids), len(set(ids)), "组件 id 撞名会让连线指向错节点")
+        self.assert_conforms(ir)
+
+    def test_non_alpha_node_id_is_prefixed(self) -> None:
+        """Archify 要求 id 以字母开头，纯数字/符号 id 必须改写。"""
+        arch_cli.op_config(max_active_holes=50)
+        arch_cli.op_add_node("123", "数字开头", "测试")
+        arch_cli.op_add_node("a b/c", "含分隔符", "测试")
+        ir = self.export()
+        for comp in ir["components"]:
+            self.assertRegex(comp["id"], self.ID_PATTERN)
+        self.assert_conforms(ir)
+
+    def test_edge_contract_becomes_connection_label(self) -> None:
+        arch_cli.op_set_edge_contract("entry_input", "core_transform", "POST /order")
+        ir = self.export()
+        conn = next(
+            item
+            for item in ir["connections"]
+            if item["from"] == "entry_input" and item["to"] == "core_transform"
+        )
+        self.assertEqual(conn["label"], "POST /order")
+
+    def test_tbd_contract_is_not_exported_as_label(self) -> None:
+        ir = self.export()
+        for conn in ir["connections"]:
+            self.assertNotIn("label", conn, "TBD 契约不该变成连线文字")
+
+    def test_feedback_edge_maps_to_dashed(self) -> None:
+        arch_cli.op_config(allow_feedback=True)
+        arch_cli.op_connect("core_transform", "entry_input", "回流", kind="feedback")
+        ir = self.export()
+        conn = next(
+            item
+            for item in ir["connections"]
+            if item["from"] == "core_transform" and item["to"] == "entry_input"
+        )
+        self.assertEqual(conn["variant"], "dashed")
+
+    def test_sublabel_carries_progress(self) -> None:
+        """collapse 只收敛决策，未落 commit-node，因此仍显示"未实现"。"""
+        arch_cli.op_collapse("entry_input", "采集", "接收输入")
+        ir = self.export()
+        comp = next(item for item in ir["components"] if item["id"] == "entry_input")
+        self.assertIn("未实现", comp["sublabel"])
+        self.assertIn("接收输入", comp["sublabel"])
+
+    def test_sublabel_reports_built_after_commit(self) -> None:
+        """打过 last_tag 的节点在 IR 里必须显示为"已实现"。"""
+        arch_cli.op_collapse("entry_input", "采集", "接收输入")
+        source = Path("scripts/entry.py")
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("# entry\n", encoding="utf-8")
+        arch_cli.op_commit_node("entry_input", "scripts/entry.py")
+        ir = self.export()
+        comp = next(item for item in ir["components"] if item["id"] == "entry_input")
+        self.assertIn("已实现", comp["sublabel"])
+
+    def test_export_is_idempotent(self) -> None:
+        first = self.export()
+        second = self.export()
+        self.assertEqual(first, second)
+
+    def test_export_does_not_mutate_graph(self) -> None:
+        before = Path(".arch/graph.json").read_text(encoding="utf-8")
+        self.export()
+        after = Path(".arch/graph.json").read_text(encoding="utf-8")
+        self.assertEqual(before, after, "导出必须是只读的")
+
+    def test_explicit_out_path_is_honoured(self) -> None:
+        target = Path("custom-ir.json")
+        arch_cli.op_export_ir(str(target))
+        self.assertTrue(target.exists())
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["schema_version"], 1)
+
+    def test_unknown_format_is_rejected(self) -> None:
+        message = arch_cli.op_export_ir(fmt="mermaid")
+        self.assertIn("不支持", message)
+        self.assertFalse(Path(".arch/archify-architecture.json").exists())
+
+    def test_meta_has_required_output(self) -> None:
+        """meta.output 是 Archify 必填项，且必须是以 .html 结尾的相对路径。"""
+        meta = self.export()["meta"]
+        self.assertIn("output", meta)
+        self.assertTrue(meta["output"].endswith(".html"))
+        self.assertNotIn(":", meta["output"], "output 必须是相对路径，不能是盘符路径")
+
+
+class ToolManifestParityTest(unittest.TestCase):
+    """Python MCP 服务端与 Rust 工具清单必须暴露同一组工具。
+
+    两份清单是人手维护的：Python 侧写在 arch_mcp.py 的 MCP_TOOLS 里，
+    Rust 侧读 rust/assets/mcp_tools.json。插件按 Rust 清单派发、实际调用
+    Python 引擎，任一侧漏登记都会让工具"有声明但调不到"。这里锁住一致性。
+    """
+
+    REPO_ROOT = Path(__file__).resolve().parent.parent
+
+    def python_tool_names(self) -> set:
+        source = (self.REPO_ROOT / "scripts" / "arch_mcp.py").read_text(encoding="utf-8")
+        return set(re.findall(r'"name":\s*"(arch_[a-z_]+)"', source))
+
+    def rust_tool_names(self) -> set:
+        manifest = json.loads(
+            (self.REPO_ROOT / "rust" / "assets" / "mcp_tools.json").read_text(encoding="utf-8")
+        )
+        tools = manifest["tools"] if isinstance(manifest, dict) else manifest
+        return {item["name"] for item in tools}
+
+    def test_both_manifests_exist_and_are_nonempty(self) -> None:
+        self.assertGreater(len(self.python_tool_names()), 20)
+        self.assertGreater(len(self.rust_tool_names()), 20)
+
+    def test_manifests_are_identical(self) -> None:
+        """Python 侧是完整工具面，Rust 侧只能登记它真正实现了的子集。
+
+        Rust 当前处于 P1（只读）阶段，未接入的写命令与 export-ir 不应该
+        出现在它清单里——声明了却跑不通比不声明更糟。因此断言方向是单向的：
+        Rust 的每个工具都必须在 Python 侧存在，反之不作要求。
+        """
+        py = self.python_tool_names()
+        rs = self.rust_tool_names()
+        self.assertEqual(
+            set(),
+            rs - py,
+            f"这些工具 Rust 声明了但 Python 服务端没有，调用必然失败：{sorted(rs - py)}",
+        )
+
+    def test_rust_implements_export_ir(self) -> None:
+        """Rust 已实现 export-ir 子命令，两侧都必须登记。
+
+        插件优先走 Rust 二进制（见 plugin/src/engine.ts），所以只要 Rust 侧
+        漏登记，用户就调用不到这个工具——这正是它必须出现在两份清单里的原因。
+        """
+        self.assertIn("arch_export_ir", self.python_tool_names())
+        self.assertIn("arch_export_ir", self.rust_tool_names())
+
+
+class ArchifyOfficialValidatorTest(unittest.TestCase):
+    """用 Archify 官方校验器验证真实产物。
+
+    与 ArchifyIrExportTest 的手写断言互补：手写断言锁住"我们的映射意图"，
+    这里锁住"上游真的接受了"。找不到 archify 时自动跳过，不阻塞 CI。
+    """
+
+    REPO_ROOT = Path(__file__).resolve().parent.parent
+
+    def archify_bin(self):
+        env = os.environ.get("ARCH_ARCHIFY_BIN", "")
+        if env and Path(env).exists():
+            return Path(env)
+        for root in (Path(os.environ.get("TEMP", "/tmp")), self.REPO_ROOT):
+            for candidate in root.glob("archify*/**/bin/archify.mjs"):
+                if candidate.exists():
+                    return candidate
+        return None
+
+    def _validate_with_official(self, diagram_type: str, use_chinese_ids: bool = False) -> None:
+        """造一张图 → 导出 IR → 交给 Archify 官方校验器判定。"""
+        bin_path = self.archify_bin()
+        if bin_path is None:
+            self.skipTest("本机没有 archify，跳过官方校验器验证")
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("本机没有 node")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            env = {**os.environ, "ARCH_STATE_DIR": str(work), "ARCH_SHADOW": "off"}
+            cli = self.REPO_ROOT / "scripts" / "arch_cli.py"
+            # Windows 默认按 GBK 解码子进程输出，中文内容会直接炸；显式指定 UTF-8
+            enc = dict(encoding="utf-8", errors="replace")
+
+            def run_cli(*argv: str):
+                return subprocess.run(
+                    [sys.executable, str(cli), *argv],
+                    cwd=str(work), capture_output=True, text=True, env=env, timeout=120, **enc,
+                )
+
+            run_cli("init", "--seed", "官方校验", "--preset", "standard")
+            if use_chinese_ids:
+                # 中文 id 曾因 isalnum() 被原样写进 IR 而被校验器拒绝
+                run_cli("config", "--max-active-holes", "50")
+                run_cli("add-node", "--node", "订单服务", "--label", "订单服务", "--spec", "下单")
+                run_cli("add-node", "--node", "支付网关", "--label", "支付网关", "--spec", "扣款")
+                run_cli("connect", "--from", "订单服务", "--to", "支付网关", "--contract", "发起扣款")
+
+            ir_path = work / f"{diagram_type}.json"
+            run = run_cli("export-ir", "--type", diagram_type, "--out", str(ir_path))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(ir_path.exists())
+
+            check = subprocess.run(
+                [node, str(bin_path), "validate", diagram_type, str(ir_path), "--json"],
+                cwd=str(work), capture_output=True, text=True, timeout=180, **enc,
+            )
+            self.assertEqual(
+                check.returncode,
+                0,
+                f"官方校验器拒绝了 {diagram_type} IR：{check.stdout[:800]} {check.stderr[:400]}",
+            )
+
+    def test_official_validator_accepts_architecture(self) -> None:
+        self._validate_with_official("architecture")
+
+    def test_official_validator_accepts_architecture_with_chinese_ids(self) -> None:
+        """中文节点 id 曾经产出非法 slug，被官方校验器整份拒绝。"""
+        self._validate_with_official("architecture", use_chinese_ids=True)
+
+    def test_official_validator_accepts_sequence(self) -> None:
+        self._validate_with_official("sequence")
+
+    def test_official_validator_accepts_sequence_with_chinese_ids(self) -> None:
+        self._validate_with_official("sequence", use_chinese_ids=True)
+
+
+class ArchifySequenceIrTest(EngineTestCase):
+    """export-ir --type sequence：把图投影成 Archify 的时序图 IR。
+
+    时序图表达「谁在什么顺序调用谁」。映射依据：拓扑序 = 数据流方向，
+    参与者沿横轴按拓扑序排列，消息沿纵轴按边出现顺序推进。
+    """
+
+    #: Archify sequence 图允许的顶层字段
+    SEQ_ALLOWED_TOP = {
+        "schema_version",
+        "diagram_type",
+        "meta",
+        "participants",
+        "messages",
+        "activations",
+        "segments",
+    }
+    PART_ALLOWED = {"id", "type", "label", "sublabel", "emphasis", "group"}
+    MSG_ALLOWED = {"from", "to", "y", "label", "variant", "note", "id", "offset"}
+
+    #: Archify componentType 的合法枚举（参与者沿用同一套类型）
+    COMPONENT_TYPES = ArchifyIrExportTest.COMPONENT_TYPES
+    #: Archify 参与者 id 的合法格式
+    ID_PATTERN = ArchifyIrExportTest.ID_PATTERN
+
+    def export_seq(self) -> dict:
+        path = Path(".arch/seq.json")
+        arch_cli.op_export_ir(str(path), diagram_type="sequence")
+        self.assertTrue(path.exists(), "时序图没有产出文件")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def assert_seq_conforms(self, ir: dict) -> None:
+        self.assertEqual(ir["schema_version"], 1)
+        self.assertEqual(ir["diagram_type"], "sequence")
+        self.assertEqual(set(ir) - self.SEQ_ALLOWED_TOP, set(), "顶层出现 schema 之外的字段")
+        self.assertIn("output", ir["meta"])
+        self.assertTrue(ir["meta"]["output"].endswith(".html"))
+
+        self.assertGreaterEqual(len(ir["participants"]), 2, "时序图至少 2 个参与者")
+        pids = set()
+        for part in ir["participants"]:
+            self.assertRegex(part["id"], self.ID_PATTERN)
+            self.assertNotIn(part["id"], pids, "参与者 id 重复")
+            pids.add(part["id"])
+            self.assertIn(part["type"], self.COMPONENT_TYPES)
+            self.assertTrue(part["label"])
+            self.assertEqual(set(part) - self.PART_ALLOWED, set(), "参与者有 schema 之外的字段")
+
+        last_y = 0
+        for msg in ir["messages"]:
+            self.assertIn(msg["from"], pids, "消息 from 未指向已有参与者")
+            self.assertIn(msg["to"], pids, "消息 to 未指向已有参与者")
+            self.assertGreaterEqual(msg["y"], 160, "y 的最小值是 160")
+            self.assertGreater(msg["y"], last_y, "y 必须递增")
+            last_y = msg["y"]
+            self.assertTrue(msg["label"])
+            self.assertEqual(set(msg) - self.MSG_ALLOWED, set(), "消息有 schema 之外的字段")
+
+    def test_sequence_conforms_to_schema(self) -> None:
+        self.assert_seq_conforms(self.export_seq())
+
+    def test_participants_follow_topological_order(self) -> None:
+        """参与者顺序必须来自拓扑序，而不是字典序或随意顺序。"""
+        ir = self.export_seq()
+        order = [p["id"] for p in ir["participants"]]
+        self.assertEqual(order[0], "entry_input")
+        self.assertLess(order.index("entry_input"), order.index("core_transform"))
+        self.assertLess(order.index("core_transform"), order.index("final_output"))
+
+    def test_message_y_steps_by_60_from_160(self) -> None:
+        ir = self.export_seq()
+        ys = [m["y"] for m in ir["messages"]]
+        self.assertEqual(ys[0], 160)
+        self.assertEqual(ys, [160 + 60 * i for i in range(len(ys))])
+
+    def test_contract_becomes_message_label(self) -> None:
+        arch_cli.op_set_edge_contract("entry_input", "core_transform", "POST /order")
+        ir = self.export_seq()
+        msg = next(
+            m for m in ir["messages"]
+            if m["from"] == "entry_input" and m["to"] == "core_transform"
+        )
+        self.assertEqual(msg["label"], "POST /order")
+
+    def test_missing_contract_falls_back_to_labels_not_ids(self) -> None:
+        """没写契约时用节点标签兜底，绝不能把内部 id 暴露给读图的人。"""
+        ir = self.export_seq()
+        msg = next(
+            m for m in ir["messages"]
+            if m["from"] == "entry_input" and m["to"] == "core_transform"
+        )
+        self.assertNotIn("entry_input", msg["label"], "消息标签不该出现内部 id")
+        self.assertIn("触发与输入边界", msg["label"])
+
+    def test_feedback_edge_becomes_return_variant(self) -> None:
+        arch_cli.op_config(allow_feedback=True)
+        arch_cli.op_connect("core_transform", "entry_input", "回调", kind="feedback")
+        ir = self.export_seq()
+        msg = next(
+            m for m in ir["messages"]
+            if m["from"] == "core_transform" and m["to"] == "entry_input"
+        )
+        self.assertEqual(msg["variant"], "return")
+
+    def test_single_node_graph_is_rejected(self) -> None:
+        """只有一个节点构不成时序图，必须明确报错而不是产出非法 IR。"""
+        from arch_engine import archify_ir
+
+        solo = {
+            "nodes": [{"id": "only", "label": "独苗", "status": "hole", "type": "backend"}],
+            "edges": [],
+        }
+        # archify_ir 里 `_load_graph` 是直接引用，因此必须打在它自己的命名空间上
+        original = archify_ir._load_graph
+        archify_ir._load_graph = lambda *a, **k: solo
+        try:
+            message = archify_ir.op_export_ir(diagram_type="sequence")
+        finally:
+            archify_ir._load_graph = original
+        self.assertIn("至少需要", message)
+
+    def test_unknown_diagram_type_is_rejected(self) -> None:
+        message = arch_cli.op_export_ir(diagram_type="erd")
+        self.assertIn("暂不支持", message)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,12 +13,12 @@ const repoRoot = resolve(here, '..', '..')
 const engineTools = JSON.parse(readFileSync(join(repoRoot, 'rust', 'assets', 'mcp_tools.json'), 'utf8'))
 
 test('插件工具清单与 Rust MCP 逐字段一致', () => {
-  assert.equal(MCP_TOOLS.length, 34)
+  assert.equal(MCP_TOOLS.length, 35)
   assert.deepEqual(MCP_TOOLS, engineTools)
   assert.equal(new Set(MCP_TOOLS.map((tool) => tool.name)).size, MCP_TOOLS.length)
 })
 
-test('34 个工具全部通过通用 caller 转发原始参数与结果', async () => {
+test('35 个工具全部通过通用 caller 转发原始参数与结果', async () => {
   const calls = []
   const caller = {
     call: async (name, args) => {
@@ -27,7 +27,7 @@ test('34 个工具全部通过通用 caller 转发原始参数与结果', async 
     },
   }
   const tools = createEngineTools(caller)
-  assert.equal(tools.length, 34)
+  assert.equal(tools.length, 35)
   for (const tool of tools) {
     const args = { marker: tool.name }
     const result = await tool.execute(args)
@@ -44,7 +44,7 @@ test('注册描述直接复用 MCP schema，不维护手写副本', () => {
   }
 })
 
-test('DSH apply 注册完整 34 工具面', () => {
+test('DSH apply 注册完整 35 工具面', () => {
   const registered = []
   const effects = []
   const ctx = {
@@ -53,9 +53,9 @@ test('DSH apply 注册完整 34 工具面', () => {
     effect: (factory) => { effects.push(factory()) },
   }
   apply(ctx, { projectDir: process.cwd() })
-  assert.equal(registered.length, 34)
+  assert.equal(registered.length, 35)
   assert.deepEqual(registered.map((tool) => tool.name), MCP_TOOLS.map((tool) => tool.name))
-  assert.equal(effects.length, 36, '34 个工具 + 技能 provider + 进程回收')
+  assert.equal(effects.length, 37, '35 个工具 + 技能 provider + 进程回收')
 })
 
 test('MCP inputSchema 递归转换成 DSH 参数 DSL', () => {

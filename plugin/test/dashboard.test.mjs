@@ -104,7 +104,7 @@ test('apply 中调用 arch_init 后自动启动看板，卸载时回收', async 
   }
   try {
     apply(ctx, { projectDir: dir, dashboardPort: port })
-    assert.equal(registered.length, 34)
+    assert.equal(registered.length, 35)
     const init = registered.find((tool) => tool.name === 'arch_init')
     assert.ok(init)
     const result = await init.execute({ seed: '自动看板测试' })

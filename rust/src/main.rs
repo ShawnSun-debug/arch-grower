@@ -1,6 +1,7 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, doctor, focus, lifecycle, model::Project, ops, records_ops, state, subsystem, views};
+use arch_grower::{archify_ir, dashboard, doctor, focus, lifecycle, model::Project, ops, records_ops, state, subsystem, views};
+use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -823,6 +824,62 @@ fn main() -> ExitCode {
                 Err(code) => code,
             }
         }
+        Some("export-ir") => {
+            let out = take_option(&mut args, "--out");
+            let diagram_type = take_option(&mut args, "--type")
+                .unwrap_or_else(|| "architecture".to_string())
+                .to_ascii_lowercase();
+            match open_project(state_dir) {
+                Ok(project) => {
+                    // 与 Python 侧对齐：只支持 architecture；sequence 尚未移植，
+                    // 必须明确报错，绝不能静默退化成架构图（那会让调用方拿到错图）。
+                    if diagram_type != "architecture" {
+                        eprintln!(
+                            "ERROR: 暂不支持的图型：{diagram_type}（本后端当前仅支持 architecture；sequence 请用 Python 引擎）"
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                    let ir = archify_ir::build_architecture_ir(&project);
+                    let target = match out {
+                        Some(path) => PathBuf::from(path),
+                        // 默认路径与 Python 侧保持一致：<state_dir>/archify-<type>.json
+                        None => project.dir.join(format!("archify-{diagram_type}.json")),
+                    };
+                    if let Some(parent) = target.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let body = match serde_json::to_string_pretty(&ir) {
+                        Ok(text) => text,
+                        Err(err) => {
+                            eprintln!("ERROR: 序列化 IR 失败：{err}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    match fs::write(&target, body) {
+                        Ok(()) => {
+                            let count = ir
+                                .get("components")
+                                .and_then(|v| v.as_array())
+                                .map(|a| a.len())
+                                .unwrap_or(0);
+                            let edges = ir
+                                .get("connections")
+                                .and_then(|v| v.as_array())
+                                .map(|a| a.len())
+                                .unwrap_or(0);
+                            println!("已成功导出 Archify IR 至：{}", target.display());
+                            println!("（{count} 个组件，{edges} 条连线）");
+                            ExitCode::SUCCESS
+                        }
+                        Err(err) => {
+                            eprintln!("ERROR: 写入 IR 失败：{err}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                Err(code) => code,
+            }
+        }
         Some("export-ui") => {
             let out = take_option(&mut args, "--out");
             let Some(out) = out else {
@@ -865,7 +922,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "用法：arch-grower <version|roundtrip|status|export-ui|serve> [--state-dir DIR]"
+                "用法：arch-grower <version|roundtrip|status|export-ui|export-ir|serve> [--state-dir DIR]"
             );
             ExitCode::from(2)
         }

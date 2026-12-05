@@ -658,6 +658,25 @@ TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "arch_export_ir",
+        "description": (
+            "把当前架构图导出为 Archify 的 architecture/sequence JSON IR"
+            "（可交给 archify 渲染成 SVG/PNG）。只读，不改图。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "out_path": {"type": "string", "description": "可选：输出 JSON 路径，默认 .arch/archify-ir.json"},
+                "format": {"type": "string", "description": "IR 格式，当前仅支持 archify", "enum": ["archify"]},
+                "diagram_type": {
+                    "type": "string",
+                    "description": "图型：architecture（默认）或 sequence（时序图）",
+                    "enum": ["architecture", "sequence"],
+                },
+            },
+        },
+    },
 ]
 
 
@@ -942,6 +961,12 @@ def _dispatch_tool(name: str, args: Dict[str, Any]) -> str:
         return engine.op_fork(args["from_tag"])
     if name == "arch_export_ui":
         return engine.op_export_ui(args.get("out_path", ""))
+    if name == "arch_export_ir":
+        return engine.op_export_ir(
+            args.get("out_path", ""),
+            fmt=args.get("format", "archify"),
+            diagram_type=args.get("diagram_type", "architecture"),
+        )
     raise engine.ArchEngineError(f"未知 MCP 工具：{name}")
 
 

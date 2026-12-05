@@ -38,7 +38,7 @@ try {
     "writeFileSync(join(project, 'acceptance-code.txt'), 'placeholder implementation' + String.fromCharCode(10))",
     "const caller = createCaller(project, 'definitely-no-python')",
     "const tools = Object.fromEntries(createEngineTools(caller).map((t) => [t.name, t]))",
-    "assert.equal(Object.keys(tools).length, 34)",
+    "assert.equal(Object.keys(tools).length, 35)",
     "const called = new Set()",
     "const call = async (name, args = {}) => { called.add(name); const r = await tools[name].execute(args); assert.ok(!r.isError, `${name}: ${r.content}`); assert.ok(!/\\[NOT_(PORTED|PIPED)\\]/.test(r.content), `${name}: ${r.content}`); return r.content }",
     "await call('arch_init', { seed: '一键验收：从空项目做完一次架构推演', mode: 'advanced' })",

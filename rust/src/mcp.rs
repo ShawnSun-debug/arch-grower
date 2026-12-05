@@ -63,6 +63,7 @@ fn flag_for(tool: &str, key: &str) -> Option<String> {
         "after_node" => "after",
         "before_node" => "before",
         "node_type" => "type",
+        "diagram_type" => "type",
         "source_type" => "type",
         "out_path" => "out",
         "file_paths" => "file-path",
@@ -148,11 +149,10 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
 
 /// 工具名 → CLI 子命令前缀；`None` 表示尚未移植。
 ///
-/// `arch_export_ir` 不在本表也不在 `assets/mcp_tools.json` 里：`export-ir`
-/// 目前只有 Python 引擎实现（`scripts/arch_engine/archify_ir.py`），本二进制
-/// 没有对应子命令。声明一个跑不通的工具比不声明更糟，故两边一并缺省。
-/// 移植 `export-ir` 子命令后，需同时补：本表映射 + `mcp_tools.json` 条目 +
-/// `tests/test_arch_cli.py` 的 Rust 侧断言。
+/// `arch_export_ir` 已在 `export-ir` 子命令中实现（见 `archify_ir.rs`），
+/// 本表与 `assets/mcp_tools.json` 均已登记。注意它只支持 `architecture`：
+/// `sequence` 尚未移植到本二进制，`export-ir --type sequence` 会明确报错，
+/// 不会静默退化成架构图。
 fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
     let base: &[&str] = match tool {
         "arch_status" => &["status"],
@@ -177,6 +177,7 @@ fn command_for(tool: &str, args: &Map<String, Value>) -> Option<Vec<String>> {
         "arch_config" => &["config"],
         "arch_graveyard_add" => &["graveyard", "add"],
         "arch_export_ui" => &["export-ui"],
+        "arch_export_ir" => &["export-ir"],
         "arch_open" => &["open"],
         "arch_rescope" => &["rescope"],
         "arch_legacy" => &["legacy"],

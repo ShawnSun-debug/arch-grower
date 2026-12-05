@@ -1108,6 +1108,34 @@ export const MCP_TOOLS: McpToolSchema[] = [
     }
   },
   {
+    "name": "arch_export_ir",
+    "description": "把当前架构图导出为 Archify 的 architecture JSON IR（可交给 Archify 渲染成 SVG/PNG）。只读，不改图。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "out_path": {
+          "type": "string",
+          "description": "可选：输出 JSON 路径，默认 .arch/archify-architecture.json"
+        },
+        "format": {
+          "type": "string",
+          "description": "IR 格式，当前仅支持 archify",
+          "enum": [
+            "archify"
+          ]
+        },
+        "diagram_type": {
+          "type": "string",
+          "description": "图型：architecture（默认）或 sequence（时序图）",
+          "enum": [
+            "architecture",
+            "sequence"
+          ]
+        }
+      }
+    }
+  },
+  {
     "name": "arch_export_ui",
     "description": "导出单文件多拓扑交互式架构看板 HTML（支持泳道 / 星形 / 环形布局切换与子系统下钻），离线可用。",
     "inputSchema": {

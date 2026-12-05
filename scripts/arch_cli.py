@@ -55,6 +55,7 @@ from arch_engine import (
     op_deactivate_node,
     op_disconnect,
     op_doctor,
+    op_export_ir,
     op_export_task,
     op_export_ui,
     op_facts,
@@ -132,6 +133,7 @@ __all__ = [
     "op_connect",
     "op_deactivate_node",
     "op_disconnect",
+    "op_export_ir",
     "op_export_task",
     "op_export_ui",
     "op_facts",
@@ -307,6 +309,19 @@ def main() -> None:
 
     p_exp_ui = sub.add_parser("export-ui", help="导出多拓扑交互式架构看板 HTML（支持子系统下钻）")
     p_exp_ui.add_argument("--out", default="")
+
+    p_exp_ir = sub.add_parser(
+        "export-ir", help="把当前图导出为 Archify architecture JSON IR（交给 archify 渲染）"
+    )
+    p_exp_ir.add_argument("--out", default="")
+    p_exp_ir.add_argument("--format", dest="fmt", default="archify", choices=["archify"])
+    p_exp_ir.add_argument(
+        "--type",
+        dest="diagram_type",
+        default="architecture",
+        choices=["architecture", "sequence"],
+        help="图型：architecture（默认）或 sequence（时序图）",
+    )
 
     p_serve = sub.add_parser("serve", help="启动本地活看板：浏览器常开，图一变自动刷新（只允许本机地址）")
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -569,6 +584,8 @@ def main() -> None:
             )
         elif args.cmd == "export-ui":
             print(op_export_ui(args.out))
+        elif args.cmd == "export-ir":
+            print(op_export_ir(args.out, fmt=args.fmt, diagram_type=args.diagram_type))
         elif args.cmd == "serve":
             from arch_engine.serve import serve as serve_dashboard
 
