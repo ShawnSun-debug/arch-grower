@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [11 跨平台发布包](issues/11-release-packaging.md)
+- [12 一键无 Python 验收](issues/12-one-install-acceptance.md)
 
 ## Fog
 

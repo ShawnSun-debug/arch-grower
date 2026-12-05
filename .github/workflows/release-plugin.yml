@@ -1,0 +1,86 @@
+name: release plugin
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["plugin-v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    name: ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            target: x86_64-pc-windows-msvc
+          - os: macos-14
+            arch: arm64
+            target: aarch64-apple-darwin
+          - os: macos-13
+            arch: x64
+            target: x86_64-apple-darwin
+          - os: ubuntu-latest
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build engine
+        working-directory: rust
+        run: cargo build --release --locked
+      - name: Verify engine version and manifest inputs
+        shell: bash
+        run: |
+          exe="arch-grower"
+          case "$RUNNER_OS" in Windows) exe="arch-grower.exe" ;; esac
+          test -f "rust/target/release/$exe"
+          grep -E '^version[[:space:]]*=' rust/Cargo.toml
+
+      - name: Install plugin deps
+        working-directory: plugin
+        run: npm ci
+      - name: Assemble platform binary
+        working-directory: plugin
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) platform=win32 ;;
+            macOS) platform=darwin ;;
+            *) platform=linux ;;
+          esac
+          export ARCH_GROWER_TARGET_PLATFORM="$platform"
+          export ARCH_GROWER_TARGET_ARCH="${{ matrix.arch }}"
+          npm run assemble-engine
+
+      - name: Build plugin
+        working-directory: plugin
+        run: npm run build
+      - name: Package and no-Python smoke
+        working-directory: plugin
+        shell: bash
+        run: npm run smoke:package
+        env:
+          ARCH_GROWER_TARGET_ARCH: ${{ matrix.arch }}
+      - name: Pack tarball
+        working-directory: plugin
+        shell: bash
+        run: npm pack --silent --pack-destination ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-arch-grower-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/*.tgz
+          if-no-files-found: error

@@ -1,6 +1,18 @@
 # dsh-arch-grower
 
-在 DeepSeek Harness 里驱动 [arch-grower](../) 的插件：注册 `arch_*` 工具，让 agent 直接在对话里推进架构推演，并在右侧栏直接看架构图。Python 引擎零依赖，插件通过子进程调用项目内嵌的 CLI。
+在 DeepSeek Harness 里驱动 arch-grower 的插件：注册全部 `arch_*` 工具，让 agent 在对话里直接推进架构推演，并在右侧栏查看实时架构看板。
+
+**插件自带 Rust 引擎，不需要 Python。** 安装完成后即可在任意项目里用 `arch_init` 建图；引擎二进制随包分发，并按 SHA-256 校验。
+
+## 支持平台
+
+| 平台 | 架构 | 状态 |
+| :--- | :--- | :--- |
+| Windows | x64 | 随包提供 |
+| macOS | arm64 / x64 | CI 构建 |
+| Linux | x64 / arm64 | CI 构建 |
+
+每个平台的二进制在 `bin/<platform>-<arch>/` 下，带 `manifest.json`（版本与 SHA-256）。插件只会加载当前平台对应的二进制；缺失时会给出明确错误，而不是静默回退到 Python。
 
 ## 安装
 
@@ -8,12 +20,11 @@
 npm install -g dsh-arch-grower
 ```
 
-安装后需要重启 DSH，插件才会被加载；插件默认不自动启用。
+安装后重启 DSH，插件才会被加载。首次使用不需要运行任何 Python 命令：在对话里让 agent 调用 `arch_init`，或在项目根目录执行：
 
-## 前置条件
-
-- 本机有 `python`（可用插件配置 `python` 覆盖）
-- 目标项目已内嵌引擎：项目根目录存在 `.arch/scripts/arch_cli.py`。没有就先在项目里跑 `python -m arch_grower bootstrap`
+```bash
+arch-grower init --seed "一句话意图"
+```
 
 ## 项目定位
 
@@ -27,41 +38,24 @@ npm install -g dsh-arch-grower
 
 ## 工具
 
-| 工具 | 作用 | 写盘 |
-| :--- | :--- | :--- |
-| `arch_status` | 阶段、节点数、焦点、下一步建议 | 否 |
-| `arch_focus` | 当前推演焦点：该做什么、能做多少、为什么卡住；可聚焦到节点或子系统 | 否 |
-| `arch_facts` | 已核实的外部约束；可按节点过滤、含已取代的旧记录 | 否 |
-| `arch_collapse` | 把空洞折叠成实现节点；spec 最多 80 字 | 是 |
-| `arch_add_node` | 在流水线上新增节点（默认空洞） | 是 |
+插件注册 Rust MCP 清单中的全部 34 个工具，涵盖：
 
-写操作的校验（spec 80 字上限、活跃空洞熔断、全局不变式）全部由引擎执行，插件只做必填参数的前置检查，错误原文透传给用户。
+- 读：`arch_status`、`arch_focus`、`arch_facts`、`arch_doctor`
+- 图编辑：`arch_collapse`、`arch_add_node`、`arch_connect`、`arch_disconnect`、`arch_patch`
+- 子系统：`arch_fold`、`arch_promote`、`arch_unfold`
+- 记录与导出：`arch_verify`、`arch_open`、`arch_export_task`、`arch_export_ui`
+- 历史：`arch_fork`
+
+写操作的结构校验（spec 上限、活跃空洞熔断、循环/深度限制、不变式）全部由引擎执行，插件只做必填参数前置检查，错误原文透传。
 
 ## 右侧栏面板
 
 启用后右侧栏出现「架构」标签，内嵌当前项目的看板页面：
 
-- 面板复用 `arch serve` 渲染的同一份看板，因此**看板里的能力它都有**：总图/子系统切换、选中节点看详情、对空洞折叠写回（带版本号冲突校验）。没有第二套实现。
-- 没起服务时面板不会白屏，会给出启动命令：
-
-  ```bash
-  python .arch/scripts/arch_cli.py serve
-  ```
-
-- 服务地址默认 `http://127.0.0.1:8765/`，面板顶部可改，改后记在浏览器本地。
-
-## 性能
-
-工具调用复用同一个常驻 MCP 进程，不再每次新起解释器：
-
-| 调用方式 | 单次 `arch_focus` |
-| :--- | :--- |
-| 常驻 MCP（默认） | **约 1.5ms** |
-| 每次新起 CLI（回退） | 约 148ms |
-
-进程按需启动、崩溃后下次调用自动拉起，插件停用时回收。引擎侧同一轮优化：读命令启动从 146ms 降到 132ms，一次写盘从 423ms 降到 295ms（git 子进程 5 → 1）。
-
-**向下兼容**：项目里没有 `.arch/scripts/arch_mcp.py`（老版本内嵌的引擎）时，插件自动回退到逐次调用 CLI，命令与参数完全一致；`.arch/` 不存在时仍给出原来那条「先在项目根目录初始化」的提示。
+- 面板复用 `arch serve` 的同一份看板，因此总图/子系统切换、节点详情、空洞折叠写回都和看板一致。
+- 插件在 `arch_init` 成功后自动启动 `arch-grower serve`；已有健康服务会被复用，插件只回收自己启动的进程。
+- 服务未就绪时面板不白屏，会显示错误并每 2.5 秒自动重连。
+- 服务默认监听 `http://127.0.0.1:8765/`，只允许本机地址。
 
 ## 配置示例
 
@@ -71,13 +65,35 @@ npm install -g dsh-arch-grower
       name: dsh-arch-grower
       config:
         projectDir: D:/github-downloader
-        python: python
 ```
+
+可选配置：
+
+- `projectDir`：固定项目根目录；不填则按上面顺序解析。
+- `python`：仅用于老项目的兼容回退；新项目不需要设置，插件会优先使用包内 Rust 引擎。
+
+## 卸载与数据
+
+卸载插件不会删除项目里的 `.arch/` 状态、Shadow Git 历史或已导出的看板。需要彻底清理时，在项目根目录删除 `.arch/` 即可；全局状态目录（若使用）按配置路径单独删除。
+
+## 从源码开发
+
+开发插件本身需要 Node.js 20+ 与 Rust 工具链：
+
+```bash
+cd plugin
+npm install
+npm test
+npm run smoke:package
+```
+
+`npm run build` 会生成技能与工具清单；`npm run assemble-engine` 会把当前平台的 Rust 二进制放进 `bin/` 并写 SHA 清单。发布包冒烟会在 PATH 中没有 Python 的环境下从 tarball 重装并跑完整流程。
 
 ## 已知限制
 
 - 依赖 `@deepseek-ai/cordis ~4.1.0`、`@deepseek-ai/dsh-* 0.2.2-rc.5`；与本机 DSH 版本不一致时可能加载失败。
 - 面板的写回依赖 `arch serve` 在跑；只读工具不依赖它。
+- `arch_fork` 依赖 Shadow Git；`ARCH_SHADOW=off` 时会明确拒绝，而不是假装回退。
 
 ## 许可
 

@@ -16,6 +16,14 @@ try {
   const packed = run(['pack', '--silent', '--pack-destination', work], pluginRoot).trim().split(/\r?\n/).filter(Boolean).at(-1)
   if (!packed) throw new Error('npm pack 没有返回 tarball 路径')
   const tgz = join(work, packed)
+
+  // 发布包必须只带当前平台二进制，且清单 SHA 与文件一致。
+  const tarList = execFileSync("tar", ["-tzf", packed], { cwd: work, encoding: "utf8" }).split(/\r?\n/).filter(Boolean)
+  const binEntries = tarList.filter((entry) => entry.includes("/bin/"))
+  const platformDirs = new Set(binEntries.map((entry) => entry.split("/")[2]).filter(Boolean))
+  if (platformDirs.size !== 1) throw new Error(`发布包应只含一个平台目录，实际：${[...platformDirs].join(", ")}`)
+  if (!binEntries.some((entry) => entry.endsWith("/manifest.json"))) throw new Error("发布包缺少二进制 manifest.json")
+  if (!binEntries.some((entry) => /arch-grower(\.exe)?$/.test(entry))) throw new Error("发布包缺少引擎二进制")
   const app = join(work, 'app')
   mkdirSync(app)
   writeFileSync(join(app, 'package.json'), JSON.stringify({ type: 'module', private: true }, null, 2) + '\n')
@@ -55,8 +63,17 @@ try {
     "  assert.match(task.content, /worker_instruction/)",
     "  const deactivated = await byName.arch_deactivate.execute({ node_id: 'entry_input', reason: '冒烟回收' })",
     "  assert.match(deactivated.content, /迷雾|fog|已/)",
+    "  await byName.arch_collapse.execute({ node_id: 'core_transform', label: '核心', spec: '核心业务变换' })",
+    "  await byName.arch_collapse.execute({ node_id: 'final_output', label: '输出', spec: '交付最终结果' })",
+    "  const folded = await byName.arch_fold.execute({ node_ids: ['core_transform', 'final_output'], super_id: 'proc', label: '处理', spec: '打包冒烟子系统' })",
+    "  assert.match(folded.content, /折叠为超级节点|topology/)",
+    "  const unfolded = await byName.arch_unfold.execute({ node_id: 'proc' })",
+    "  assert.match(unfolded.content, /已展开超级节点/)",
+    "  const task2 = await byName.arch_export_task.execute({ node_id: 'core_transform', force: true })",
+    "  assert.match(task2.content, /worker_instruction/)",
     "  const dashboard = join(project, 'dashboard.html')",
-    "  await byName.arch_export_ui.execute({ out_path: dashboard })",
+    "  const dash = await byName.arch_export_ui.execute({ out_path: dashboard })",
+    "  assert.match(dash.content, /已导出/)",
     "  assert.ok(existsSync(dashboard), 'export-ui 应写出 dashboard.html')",
     "  console.log('package_smoke_ok')",
     "} finally { caller.close?.() }",

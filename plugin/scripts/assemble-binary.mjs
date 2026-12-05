@@ -1,7 +1,7 @@
 // 把 Rust 引擎产物装进插件 bin/，并写 SHA-256 清单。
 // 本地：先 `cargo build --release`，再运行本脚本。
 // CI：对每个目标设置 ARCH_GROWER_BIN_SOURCE。
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -25,6 +25,13 @@ const version = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] || "unknown"
 const bytes = readFileSync(source)
 const sha256 = createHash("sha256").update(bytes).digest("hex")
 const target = `${platform}-${arch}`
+// 发布包只应包含当前目标平台，避免把其它平台的二进制也打进 tarball。
+const binRoot = join(pluginRoot, "bin")
+if (existsSync(binRoot)) {
+  for (const entry of readdirSync(binRoot)) {
+    if (entry !== target) rmSync(join(binRoot, entry), { recursive: true, force: true })
+  }
+}
 const outDir = join(pluginRoot, "bin", target)
 mkdirSync(outDir, { recursive: true })
 const outFile = join(outDir, exeName)
