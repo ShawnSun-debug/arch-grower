@@ -448,3 +448,101 @@ fn promote_moves_bound_files_to_core_child() {
     let core = node["children"].as_array().unwrap().iter().find(|c| c["id"] == "core_transform_core").unwrap();
     assert_eq!(core["file_path"], "src/core.rs");
 }
+
+#[test]
+fn unfold_round_trip_matches_python() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("fold", "unfold");
+    std::fs::write(dir.join("SEED.md"), "# 项目初始意图 (SEED)\n\nunfold golden\n").unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = subsystem::unfold(&project, &subsystem::UnfoldArgs { node: "proc".into(), attach: std::collections::HashMap::new(), scope: String::new() }).unwrap();
+    assert_eq!(format!("{out}\n"), golden("unfold-stdout.txt"));
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), std::fs::read(tests_root().join("golden").join("unfold-graph.json")).unwrap());
+}
+
+#[test]
+fn unfold_needs_attach_for_ambiguous_new_edges_and_leaves_disk_untouched() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("fold", "unfold-attach");
+    // 用 proc 的双出口：先让 core_transform 有一条旁路 final，再在 proc 后新增 archive。
+    let mut graph = Project::load(&dir).unwrap().graph;
+    {
+        let proc = graph["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "proc").unwrap();
+        proc["exit_children"] = serde_json::json!(["core_transform", "decoder"]);
+    }
+    arch_grower::state::write_json_atomic(&dir.join("graph.json"), &graph).unwrap();
+    arch_grower::ops::add_node(&dir, &arch_grower::ops::AddNodeArgs {
+        id: "archive".into(), label: "归档".into(), spec: "一句话职责".into(), status: "solid".into(),
+        node_type: "port".into(), stage: String::new(), after: "proc".into(), before: String::new(),
+        contract: "TBD".into(), role: String::new(), edge_kind: String::new(), scope: String::new(),
+    }).unwrap();
+    let before = std::fs::read(dir.join("graph.json")).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let err = subsystem::unfold(&project, &subsystem::UnfoldArgs { node: "proc".into(), attach: std::collections::HashMap::new(), scope: String::new() }).unwrap_err();
+    assert!(err.contains("attach"), "{err}");
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), before, "失败路径不应写盘");
+    let mut attach = std::collections::HashMap::new();
+    attach.insert("archive".to_string(), "decoder".to_string());
+    let project = Project::load(&dir).unwrap();
+    let out = subsystem::unfold(&project, &subsystem::UnfoldArgs { node: "proc".into(), attach, scope: String::new() }).unwrap();
+    assert!(out.contains("已展开超级节点"));
+    let edges = Project::load(&dir).unwrap().graph["edges"].as_array().cloned().unwrap_or_default();
+    assert!(edges.iter().any(|e| e["from"] == "decoder" && e["to"] == "archive"), "显式 attach 应把新边接到 decoder");
+}
+
+#[test]
+fn nested_fold_round_trip_restores_exact_graph() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("ops-init", "nested-unfold");
+    for nid in ["entry_input", "core_transform", "final_output"] { collapse_node(&dir, nid); }
+    let project = Project::load(&dir).unwrap();
+    subsystem::fold(&project, &subsystem::FoldArgs {
+        node_ids: vec!["entry_input".into(), "core_transform".into()], super_id: "front".into(),
+        label: "前端".into(), spec: "一句话职责".into(), stage: String::new(), topology: String::new(), scope: String::new(),
+    }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    subsystem::fold(&project, &subsystem::FoldArgs {
+        node_ids: vec!["front".into(), "final_output".into()], super_id: "outer".into(),
+        label: "外层".into(), spec: "一句话职责".into(), stage: String::new(), topology: String::new(), scope: String::new(),
+    }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    subsystem::unfold(&project, &subsystem::UnfoldArgs { node: "outer".into(), attach: std::collections::HashMap::new(), scope: String::new() }).unwrap();
+    let project = Project::load(&dir).unwrap();
+    subsystem::unfold(&project, &subsystem::UnfoldArgs { node: "front".into(), attach: std::collections::HashMap::new(), scope: String::new() }).unwrap();
+    let graph = Project::load(&dir).unwrap().graph;
+    let ids: Vec<&str> = graph["nodes"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["entry_input", "core_transform", "final_output"]);
+    let edges: Vec<(String,String)> = graph["edges"].as_array().unwrap().iter().map(|e| (e["from"].as_str().unwrap().to_string(), e["to"].as_str().unwrap().to_string())).collect();
+    assert!(edges.contains(&("entry_input".into(), "core_transform".into())));
+    assert!(edges.contains(&("core_transform".into(), "final_output".into())));
+}
+
+#[test]
+fn scoped_fold_and_unfold_remap_parent_ports() {
+    std::env::set_var("ARCH_SHADOW", "off");
+    let dir = fresh_copy("ops-init", "scoped-unfold");
+    for nid in ["entry_input", "final_output"] { collapse_node(&dir, nid); }
+    let project = Project::load(&dir).unwrap();
+    subsystem::promote(&project, &subsystem::PromoteArgs { node: "core_transform".into(), topology: "pipeline".into(), label: String::new(), spec: String::new(), scope: String::new() }).unwrap();
+    for cid in ["core_transform_in", "core_transform_core", "core_transform_out"] {
+        arch_grower::ops::collapse(&dir, &arch_grower::ops::CollapseArgs {
+            node: cid.into(), label: Some(cid.into()), spec: Some("一句话职责".into()),
+            file_path: None, in_contract: None, out_contract: None, node_type: "port".into(), stage: None, role: None,
+            scope: "core_transform".into(),
+        }).unwrap();
+    }
+    let project = Project::load(&dir).unwrap();
+    subsystem::fold(&project, &subsystem::FoldArgs {
+        node_ids: vec!["core_transform_in".into(), "core_transform_core".into()], super_id: "front".into(),
+        label: "前段".into(), spec: "一句话职责".into(), stage: String::new(), topology: String::new(), scope: "core_transform".into(),
+    }).unwrap();
+    let graph = Project::load(&dir).unwrap().graph;
+    let sub = graph["nodes"].as_array().unwrap().iter().find(|n| n["id"] == "core_transform").unwrap();
+    assert_eq!(sub["entry_children"][0], "front");
+    assert_eq!(sub["exit_children"][0], "core_transform_out");
+    let project = Project::load(&dir).unwrap();
+    subsystem::unfold(&project, &subsystem::UnfoldArgs { node: "front".into(), attach: std::collections::HashMap::new(), scope: "core_transform".into() }).unwrap();
+    let graph = Project::load(&dir).unwrap().graph;
+    let sub = graph["nodes"].as_array().unwrap().iter().find(|n| n["id"] == "core_transform").unwrap();
+    assert_eq!(sub["entry_children"][0], "core_transform_in", "sub={}", serde_json::to_string_pretty(sub).unwrap());
+}

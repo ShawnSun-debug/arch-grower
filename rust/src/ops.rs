@@ -63,18 +63,14 @@ pub fn collapse(state_dir: &Path, args: &CollapseArgs) -> Result<String, String>
     if args.node_type == "super_node" {
         return Err("超级节点只能通过 arch_fold 折叠子图或 arch_promote 升级子系统生成，不能用 collapse / add-node 直接指定类型。".to_string());
     }
-    if !args.scope.trim().is_empty() {
-        return Err(format!(
-            "Rust 版尚未支持作用于子系统的作用域 '{}'（Python 版支持）。",
-            args.scope
-        ));
-    }
     let project = Project::load(state_dir)?;
     let mut graph = project.graph.clone();
-    let nodes = graph
-        .get_mut("nodes")
+    let nodes_key = if args.scope.is_empty() { "nodes" } else { "children" };
+    let container = crate::subsystem::resolve_scope_mut(&mut graph, &args.scope)?;
+    let nodes = container
+        .get_mut(nodes_key)
         .and_then(Value::as_array_mut)
-        .ok_or_else(|| "图里没有 nodes 数组".to_string())?;
+        .ok_or_else(|| "容器没有节点数组".to_string())?;
     let idx = find_node_index(nodes, &args.node)
         .ok_or_else(|| format!("节点 '{}' 不存在。", args.node))?;
     if nodes[idx].get("status").and_then(Value::as_str) == Some("super_node") {
@@ -141,10 +137,11 @@ pub fn collapse(state_dir: &Path, args: &CollapseArgs) -> Result<String, String>
     let in_contract = args.in_contract.as_deref().map(str::trim).unwrap_or("");
     let out_contract = args.out_contract.as_deref().map(str::trim).unwrap_or("");
     if !in_contract.is_empty() || !out_contract.is_empty() {
+        let edges_key = if args.scope.is_empty() { "edges" } else { "inner_edges" };
         let edges = graph
-            .get_mut("edges")
+            .get_mut(edges_key)
             .and_then(Value::as_array_mut)
-            .ok_or_else(|| "图里没有 edges 数组".to_string())?;
+            .ok_or_else(|| "图里没有连线数组".to_string())?;
         for e in edges.iter_mut() {
             let is_in = e.get("to").and_then(Value::as_str) == Some(args.node.as_str());
             let is_out = e.get("from").and_then(Value::as_str) == Some(args.node.as_str());

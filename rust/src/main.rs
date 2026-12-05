@@ -202,6 +202,32 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("unfold") => {
+            let attach = take_option(&mut args, "--attach").unwrap_or_default();
+            let mut pairs = std::collections::HashMap::new();
+            for item in attach.split(',') {
+                if let Some((k, v)) = item.split_once('=') {
+                    if !k.trim().is_empty() && !v.trim().is_empty() {
+                        pairs.insert(k.trim().to_string(), v.trim().to_string());
+                    }
+                }
+            }
+            let unfold_args = subsystem::UnfoldArgs {
+                node: take_option(&mut args, "--node").or_else(|| take_option(&mut args, "--node-id")).or_else(|| {
+                    let pos = args.iter().position(|x| !x.starts_with("--")).map(|i| args.remove(i));
+                    pos
+                }).unwrap_or_default(),
+                attach: pairs,
+                scope: take_option(&mut args, "--in").unwrap_or_default(),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match subsystem::unfold(&project, &unfold_args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
+            }
+        }
         Some("promote") => {
             let promote_args = subsystem::PromoteArgs {
                 node: take_option(&mut args, "--node").unwrap_or_default(),

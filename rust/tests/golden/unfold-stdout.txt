@@ -1,0 +1,46 @@
+已展开超级节点 'proc'，恢复 2 个子节点，快照 unfold-proc-s07。
+
+=== 北极星锚点与硬约束 ===
+# 项目初始意图 (SEED)
+
+unfold golden
+--- 全局事实 (global) ---
+（无）
+========================
+[WALKING_SKELETON_READY] 检测到无空洞可运行主干: entry_input -> decoder -> core_transform -> final_output
+=== 当前焦点 1-Hop 切片 ===
+{
+  "current_step": 7,
+  "focus_node": {
+    "id": "final_output",
+    "label": "final_output",
+    "status": "solid",
+    "type": "port",
+    "spec": "一句话职责",
+    "impl": "planned"
+  },
+  "upstream_edges": [
+    {
+      "from": "core_transform",
+      "to": "final_output",
+      "contract": "TBD"
+    }
+  ],
+  "downstream_edges": [],
+  "neighbors": [
+    {
+      "id": "core_transform",
+      "label": "core_transform",
+      "status": "solid",
+      "type": "port",
+      "spec": "一句话职责",
+      "impl": "planned"
+    }
+  ],
+  "fog_backlog": []
+}
+=== 相关记录（作用域：core_transform, final_output）===
+（没有与当前节点相关的事实、墓志或待办项）
+
+=== 下一轮建议 ===
+当前作用域无待定节点：可 export-task 落地已定节点，或 add-node --status fog 发散新方向。

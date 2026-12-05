@@ -291,6 +291,31 @@ pub fn fold(project: &Project, args: &FoldArgs) -> Result<String, String> {
     let before_count = nodes[..insert_at].iter().filter(|n| !member_set.contains(text(n,"id"))).count();
     remaining.insert(before_count, Value::Object(super_node));
     container.as_object_mut().unwrap().insert(nodes_key(&args.scope).to_string(), Value::Array(remaining));
+    // 在子系统内折叠时，父容器的 entry/exit 端口要改指超级节点，并把被替换的
+    // 原始端口保存在 super_node.parent_ports，展开时才能精确回滚。
+    if !args.scope.is_empty() {
+        let member_ids: HashSet<String> = ids.iter().cloned().collect();
+        let mut parent_ports = Map::new();
+        for key in ["entry_children", "exit_children"] {
+            let ports: Vec<String> = container.get(key).and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            let matched: Vec<String> = ports.iter().filter(|p| member_ids.contains(*p)).cloned().collect();
+            if !matched.is_empty() { parent_ports.insert(key.to_string(), json!(matched)); }
+            let mut next: Vec<String> = Vec::new();
+            for port in ports {
+                let value = if member_ids.contains(&port) { args.super_id.clone() } else { port };
+                if !next.contains(&value) { next.push(value); }
+            }
+            container.as_object_mut().unwrap().insert(key.to_string(), json!(next));
+        }
+        if !parent_ports.is_empty() {
+            if let Some(sn) = container.get_mut(nodes_key(&args.scope)).and_then(Value::as_array_mut)
+                .and_then(|items| items.iter_mut().find(|n| text(n, "id") == args.super_id)) {
+                sn["parent_ports"] = Value::Object(parent_ports);
+            }
+        }
+    }
     let kept: Vec<Value> = edges.iter().filter(|e| !member_set.contains(text(e,"from")) && !member_set.contains(text(e,"to"))).cloned().collect();
     set_edges(container, &args.scope, [kept, folded_edges].concat());
     // commit
@@ -451,4 +476,323 @@ pub fn promote(project: &Project, args: &PromoteArgs) -> Result<String, String> 
     let project_after = Project { dir: project.dir.clone(), graph, records: project.records.clone(), config: project.config.clone() };
     let files_line = if moved_files.is_empty() { String::new() } else { format!("原绑定文件已转到子节点 '{}_{}'：{}。\n", args.node, match topology.as_str() { "star" => "hub", "ring" => "decide", _ => "core" }, moved_files.join(", ")) };
     Ok(format!("已将节点 '{}' 升级为 {} 子系统超级节点（快照 {}），内部生成 3 个待定空洞，外层连线已保留为边界端口。\n{}后续可用 --in {} 在该子系统内部演进。\n\n{}", args.node, topology, tag, files_line, args.node, focus::focus_scoped(&project_after, None, &args.node)))
+}
+
+// ---------------------------------------------------------------------------
+// unfold
+// ---------------------------------------------------------------------------
+
+/// 容器在根图中的索引路径；空路径即根图。对齐 `_resolve_container`。
+fn resolve_path(graph: &Value, scope: &str) -> Result<Vec<usize>, String> {
+    if scope.is_empty() { return Ok(Vec::new()); }
+    fn search(nodes: &[Value], target: &str, path: &mut Vec<usize>) -> Result<bool, String> {
+        for (index, node) in nodes.iter().enumerate() {
+            if text(node, "id") == target {
+                if text(node, "status") != "super_node" {
+                    return Err(format!("节点 {} 不是子系统超级节点（当前状态：{}），不能作为作用域。", target, text(node, "status")));
+                }
+                path.push(index);
+                return Ok(true);
+            }
+            if text(node, "status") == "super_node" {
+                path.push(index);
+                let children = node.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+                if search(children, target, path)? { return Ok(true); }
+                path.pop();
+            }
+        }
+        Ok(false)
+    }
+    let mut path = Vec::new();
+    let nodes = graph.get("nodes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    if search(nodes, scope, &mut path)? { Ok(path) } else { Err(format!("子系统作用域 {} 不存在。", scope)) }
+}
+
+fn child_list(node: &Value) -> &[Value] {
+    node.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
+}
+
+fn get_at(node: &Value, path: &[usize]) -> Value {
+    if path.is_empty() { return node.clone(); }
+    let nodes = node
+        .get("nodes").and_then(Value::as_array)
+        .or_else(|| node.get("children").and_then(Value::as_array))
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    get_at(&nodes[path[0]], &path[1..])
+}
+
+fn mutate_at<F: FnOnce(&mut Value)>(node: &mut Value, path: &[usize], f: F) {
+    if path.is_empty() { f(node); return; }
+    let key = if node.get("nodes").is_some() { "nodes" } else { "children" };
+    let nodes = node.get_mut(key).and_then(Value::as_array_mut).expect("container path");
+    mutate_at(&mut nodes[path[0]], &path[1..], f);
+}
+
+fn super_edges(container: &Value, is_root: bool) -> Vec<Value> {
+    let key = if is_root { "edges" } else { "inner_edges" };
+    container.get(key).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn super_nodes(container: &Value, is_root: bool) -> Vec<Value> {
+    let key = if is_root { "nodes" } else { "children" };
+    if let Some(items) = container.get(key).and_then(Value::as_array) {
+        return items.clone();
+    }
+    // 根图一定带 nodes；super_node 一定带 children，按存在字段兜底（不要用 edges 猜）。
+    container.get("nodes").or_else(|| container.get("children")).and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn owner_map(children: &[Value]) -> HashMap<String, String> {
+    fn walk(node: &Value, top: &str, out: &mut HashMap<String, String>) {
+        out.insert(text(node, "id").to_string(), top.to_string());
+        for child in child_list(node) { walk(child, top, out); }
+    }
+    let mut out = HashMap::new();
+    for child in children { walk(child, text(child, "id"), &mut out); }
+    out
+}
+
+fn route_port(sn: &Value, attach: &HashMap<String, String>, child_ids: &HashSet<String>, unresolved: &mut Vec<String>, inbound: bool, neighbour: &str, where_: &str) -> String {
+    let key = if inbound { "entry_children" } else { "exit_children" };
+    if let Some(child) = attach.get(neighbour) { return child.clone(); }
+    let candidates: Vec<String> = sn
+        .get(key).and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    if candidates.len() == 1 { return candidates[0].clone(); }
+    let super_id = text(sn, "id");
+    let arrow = if inbound { format!("{neighbour} -> {super_id}") } else { format!("{super_id} -> {neighbour}") };
+    let choices = if candidates.is_empty() {
+        let mut ids: Vec<String> = child_ids.iter().cloned().collect(); ids.sort(); ids.join(", ")
+    } else { candidates.join(", ") };
+    let item = format!("{arrow}{where_}（可选：{choices}）");
+    if !unresolved.contains(&item) { unresolved.push(item); }
+    String::new()
+}
+
+fn group_members(grouped: &mut Vec<((String, String), Vec<Value>)>, key: (String, String), members: Vec<Value>) {
+    if let Some((_, bucket)) = grouped.iter_mut().find(|(k, _)| *k == key) {
+        bucket.extend(members);
+    } else {
+        grouped.push((key, members));
+    }
+}
+
+pub struct UnfoldArgs {
+    pub node: String,
+    pub attach: HashMap<String, String>,
+    pub scope: String,
+}
+
+pub fn unfold(project: &Project, args: &UnfoldArgs) -> Result<String, String> {
+    let mut graph = project.graph.clone();
+    let parent_path = resolve_path(&graph, &args.scope)?;
+    let parent = get_at(&graph, &parent_path);
+    let parent_is_root = parent_path.is_empty();
+    let siblings = super_nodes(&parent, parent_is_root);
+    let Some(node_index) = siblings.iter().position(|n| text(n, "id") == args.node) else {
+        return Err(format!("节点 {} 不存在。", args.node));
+    };
+    let super_id = args.node.as_str();
+    let sn = siblings[node_index].clone();
+    if text(&sn, "status") != "super_node" {
+        return Err(format!("节点 {} 不是超级节点，无需展开。", super_id));
+    }
+    let children = child_list(&sn).to_vec();
+    if children.is_empty() { return Err(format!("超级节点 {} 没有子节点，无法展开。", super_id)); }
+    let child_ids: HashSet<String> = children.iter().map(|c| text(c, "id").to_string()).collect();
+    let bad: Vec<(String, String)> = args.attach.iter().filter(|(_, child)| !child_ids.contains(child.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if !bad.is_empty() {
+        let bad_text = bad.iter().map(|(k, v)| format!("{}: {}", k, v)).collect::<Vec<_>>().join(", ");
+        let mut choices: Vec<String> = child_ids.iter().cloned().collect(); choices.sort();
+        return Err(format!("attach 指定的子节点不在 {} 内：{{{bad_text}}}。可选子节点：{}。", super_id, choices.join(", ")));
+    }
+    let owner = owner_map(&children);
+    let mut unresolved: Vec<String> = Vec::new();
+    let mut grouped: Vec<((String, String), Vec<Value>)> = Vec::new();
+    // 1. 父容器中连到 super_node 的边界边。
+    for edge in super_edges(&parent, parent_is_root).iter().filter(|e| text(e, "from") == super_id || text(e, "to") == super_id) {
+        let inbound = text(edge, "to") == super_id;
+        let neighbour = if inbound { text(edge, "from") } else { text(edge, "to") };
+        for mut member in edge_members(edge) {
+            let (member_inbound, inner_end) = if owner.contains_key(text(&member, "to")) {
+                (true, "to")
+            } else if owner.contains_key(text(&member, "from")) {
+                (false, "from")
+            } else if text(&member, "to") == super_id {
+                (true, "to")
+            } else if text(&member, "from") == super_id {
+                (false, "from")
+            } else {
+                (inbound, if inbound { "to" } else { "from" })
+            };
+            let child = match owner.get(text(&member, inner_end)).cloned() {
+                Some(child) => child,
+                None => {
+                    let child = route_port(&sn, &args.attach, &child_ids, &mut unresolved, member_inbound, neighbour, "");
+                    if child.is_empty() { continue; }
+                    child
+                }
+            };
+            member[inner_end] = json!(child);
+            let key = if member_inbound { (neighbour.to_string(), child) } else { (child, neighbour.to_string()) };
+            group_members(&mut grouped, key, vec![member]);
+        }
+    }
+    // 2. 祖先容器 provenance 中直接点名 super_node 的 member。
+    let mut edge_paths: Vec<Vec<usize>> = vec![parent_path.clone()];
+    for end in (0..parent_path.len()).rev() { edge_paths.push(parent_path[..end].to_vec()); }
+    edge_paths.dedup();
+    let mut rewrites: Vec<(Vec<usize>, usize, Vec<Value>)> = Vec::new();
+    for edge_path in &edge_paths {
+        let holder = get_at(&graph, edge_path);
+        let holder_id = holder.get("id").and_then(Value::as_str).unwrap_or("root");
+        let where_ = format!("（{} 层连线的溯源）", holder_id);
+        let holder_edges = super_edges(&holder, edge_path.is_empty());
+        for (idx, edge) in holder_edges.iter().enumerate() {
+            let members = edge.get("members").and_then(Value::as_array).cloned().unwrap_or_default();
+            if !members.iter().any(|m| text(m, "from") == super_id || text(m, "to") == super_id) { continue; }
+            let mut next_members = Vec::new();
+            for mut member in members {
+                if text(&member, "to") == super_id {
+                    let child = route_port(&sn, &args.attach, &child_ids, &mut unresolved, true, text(&member, "from"), &where_);
+                    member["to"] = json!(if child.is_empty() { super_id.to_string() } else { child });
+                } else if text(&member, "from") == super_id {
+                    let child = route_port(&sn, &args.attach, &child_ids, &mut unresolved, false, text(&member, "to"), &where_);
+                    member["from"] = json!(if child.is_empty() { super_id.to_string() } else { child });
+                }
+                next_members.push(member);
+            }
+            rewrites.push((edge_path.clone(), idx, next_members));
+        }
+    }
+    if !unresolved.is_empty() {
+        return Err(format!("超级节点 {} 折叠期间新增了无法自动归位的连线：\n  - {}\nJIT 指令：向用户确认每条连线应接到哪个子节点，然后带上 attach={{外部节点ID: 子节点ID}} 重新调用 arch_unfold。", super_id, unresolved.join("\n  - ")));
+    }
+    // 3. 端口展开。
+    let saved_ports = sn.get("parent_ports").and_then(Value::as_object).cloned().unwrap_or_default();
+    // `owner` 是“任意后代 → sn 的直接子节点”映射。折叠加深后 saved_ports 里的 id
+    // 可能已不是直接子节点，必须先映射回持有它的直接子节点。
+    let current_children = |ids: &[String]| -> Vec<String> {
+        let mut out = Vec::new();
+        for id in ids {
+            if let Some(child) = owner.get(id) {
+                if !out.contains(child) { out.push(child.clone()); }
+            }
+        }
+        out
+    };
+    let port_children = |key: &str| -> Vec<String> {
+        let saved: Vec<String> = saved_ports.get(key).and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        let current: Vec<String> = sn.get(key).and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        let a = current_children(&saved);
+        if !a.is_empty() { return a; }
+        let b = current_children(&current);
+        if !b.is_empty() { return b; }
+        children.iter().map(|c| text(c, "id").to_string()).collect()
+    };
+    let expand_ids = |ids: &[String], key: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        for id in ids {
+            let parts = if id == super_id { port_children(key) } else { vec![id.clone()] };
+            for part in parts { if !out.contains(&part) { out.push(part); } }
+        }
+        out
+    };
+    let mut port_updates: Vec<(Vec<usize>, String, Vec<String>)> = Vec::new();
+    if !parent_is_root {
+        for key in ["entry_children", "exit_children"] {
+            let ids: Vec<String> = if let Some(values) = saved_ports.get(key) {
+                values.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+            } else {
+                parent.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
+            };
+            if !ids.is_empty() { port_updates.push((parent_path.clone(), key.to_string(), expand_ids(&ids, key))); }
+        }
+    }
+    let mut holder_paths: Vec<Vec<usize>> = vec![parent_path.clone()];
+    for end in (0..parent_path.len()).rev() { holder_paths.push(parent_path[..end].to_vec()); }
+    holder_paths.dedup();
+    for holder_path in &holder_paths {
+        let holder = get_at(&graph, holder_path);
+        if let Some(parent_ports) = holder.get("parent_ports").and_then(Value::as_object) {
+            for (key, values) in parent_ports {
+                let ids: Vec<String> = values.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+                let expanded = expand_ids(&ids, key);
+                if !expanded.is_empty() { port_updates.push((holder_path.clone(), key.clone(), expanded)); }
+            }
+        }
+    }
+    // 4. 应用。
+    let mut restored: Vec<Value> = sn.get("inner_edges").and_then(Value::as_array).cloned().unwrap_or_default();
+    for ((u, v), members) in &grouped { restored.push(edge_from_members(u, v, members)); }
+    {
+        let key_nodes = if parent_is_root { "nodes" } else { "children" };
+        let key_edges = if parent_is_root { "edges" } else { "inner_edges" };
+        mutate_at(&mut graph, &parent_path, |container| {
+            let items = container.get(key_nodes).and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut next_nodes: Vec<Value> = items[..node_index].to_vec();
+            next_nodes.extend(children.iter().cloned());
+            next_nodes.extend(items[node_index + 1..].iter().cloned());
+            container.as_object_mut().unwrap().insert(key_nodes.to_string(), Value::Array(next_nodes));
+            let kept: Vec<Value> = container.get(key_edges).and_then(Value::as_array).cloned().unwrap_or_default()
+                .into_iter().filter(|e| text(e, "from") != super_id && text(e, "to") != super_id).collect();
+            container.as_object_mut().unwrap().insert(key_edges.to_string(), Value::Array(merge_bidirectional_pairs([kept, restored.clone()].concat())));
+        });
+    }
+    for (path, idx, members) in rewrites {
+        let key = if path.is_empty() { "edges" } else { "inner_edges" };
+        mutate_at(&mut graph, &path, |container| {
+            if let Some(edge) = container.get_mut(key).and_then(Value::as_array_mut).and_then(|items| items.get_mut(idx)) {
+                edge["members"] = Value::Array(members);
+            }
+        });
+    }
+    for (path, key, ids) in port_updates {
+        mutate_at(&mut graph, &path, |container| {
+            let value = json!(ids);
+            if key == "entry_children" || key == "exit_children" {
+                container.as_object_mut().unwrap().insert(key, value);
+            } else if let Some(map) = container.get_mut("parent_ports").and_then(Value::as_object_mut) {
+                map.insert(key, value);
+            }
+        });
+    }
+    let step = graph.get("step").and_then(Value::as_i64).unwrap_or(0) + 1;
+    graph["step"] = json!(step);
+    invariants::enforce(&graph, &project.config, "")?;
+    let rev = graph.get("rev").and_then(Value::as_i64).unwrap_or(0) + 1;
+    graph["rev"] = json!(rev);
+    let tag = format!("unfold-{}-s{:02}", super_id, step);
+    state::write_json_atomic(&project.dir.join("graph.json"), &graph)?;
+    shadow::commit(&project.dir, &tag, &format!("unfold {}", super_id))?;
+    let project_after = Project { dir: project.dir.clone(), graph, records: project.records.clone(), config: project.config.clone() };
+    Ok(format!("已展开超级节点 '{}'，恢复 {} 个子节点，快照 {}。\n\n{}", super_id, children.len(), tag, focus::focus_scoped(&project_after, None, &args.scope)))
+}
+
+/// 供其它命令复用的 scope 容器定位：不存在/非子系统时按 Python 文案报错。
+pub fn resolve_scope_mut<'a>(graph: &'a mut Value, scope: &str) -> Result<&'a mut Value, String> {
+    if scope.is_empty() { return Ok(graph); }
+    fn find<'a>(nodes: &'a mut [Value], scope: &str) -> Result<Option<&'a mut Value>, String> {
+        for node in nodes.iter_mut() {
+            if text(node, "id") == scope {
+                if text(node, "status") != "super_node" {
+                    return Err(format!("节点 {} 不是子系统超级节点（当前状态：{}），不能作为作用域。", scope, text(node, "status")));
+                }
+                return Ok(Some(node));
+            }
+            if text(node, "status") == "super_node" {
+                let children = node.get_mut("children").and_then(Value::as_array_mut).expect("children");
+                if let Some(hit) = find(children, scope)? { return Ok(Some(hit)); }
+            }
+        }
+        Ok(None)
+    }
+    let nodes = graph.get_mut("nodes").and_then(Value::as_array_mut).ok_or_else(|| "graph.nodes 缺失。".to_string())?;
+    find(nodes, scope)?.ok_or_else(|| format!("子系统作用域 {} 不存在。", scope))
 }

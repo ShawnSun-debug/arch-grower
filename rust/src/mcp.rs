@@ -84,20 +84,6 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
     }
     if tool == "arch_unfold" {
         handled.push("attach");
-        if let Some(Value::Object(pairs)) = args.get("attach") {
-            let values: Vec<String> = pairs
-                .iter()
-                .filter_map(|(neighbour, child)| {
-                    child
-                        .as_str()
-                        .map(|child| format!("{neighbour}={child}"))
-                })
-                .collect();
-            if !values.is_empty() {
-                out.push("--attach".to_string());
-                out.push(values.join(","));
-            }
-        }
     }
     if tool == "arch_patch" {
         handled.push("ops");
@@ -141,6 +127,18 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
                 }
             }
             Value::Object(_) => {}
+        }
+    }
+    if tool == "arch_unfold" {
+        if let Some(Value::Object(pairs)) = args.get("attach") {
+            let values: Vec<String> = pairs
+                .iter()
+                .filter_map(|(neighbour, child)| child.as_str().map(|child| format!("{neighbour}={child}")))
+                .collect();
+            if !values.is_empty() {
+                out.push("--attach".to_string());
+                out.push(values.join(","));
+            }
         }
     }
     out
@@ -427,6 +425,17 @@ mod tests {
             command_for("arch_add_fog", &args),
             Some(strings(&["add-node", "--status", "fog"]))
         );
+    }
+
+    #[test]
+    fn unfold_request_reaches_cli_with_attach() {
+        let args = serde_json::json!({"node_id": "missing", "attach": {"n": "c"}, "scope": "parent"})
+            .as_object().cloned().unwrap();
+        let argv = translate_args("arch_unfold", &args);
+        assert!(argv.windows(2).any(|pair| pair == ["--node", "missing"]));
+        assert!(argv.windows(2).any(|pair| pair == ["--in", "parent"]));
+        assert!(argv.windows(2).any(|pair| pair == ["--attach", "n=c"]));
+        assert_eq!(command_for("arch_unfold", &args), Some(strings(&["unfold"])));
     }
 
     #[test]
