@@ -831,15 +831,15 @@ fn main() -> ExitCode {
                 .to_ascii_lowercase();
             match open_project(state_dir) {
                 Ok(project) => {
-                    // 与 Python 侧对齐：只支持 architecture；sequence 尚未移植，
-                    // 必须明确报错，绝不能静默退化成架构图（那会让调用方拿到错图）。
-                    if diagram_type != "architecture" {
-                        eprintln!(
-                            "ERROR: 暂不支持的图型：{diagram_type}（本后端当前仅支持 architecture；sequence 请用 Python 引擎）"
-                        );
-                        return ExitCode::FAILURE;
-                    }
-                    let ir = archify_ir::build_architecture_ir(&project);
+                    // 两种图型都由 build_ir 分派；不支持的图型会返回明确错误，
+                    // 绝不静默退化成架构图（那会让调用方拿到错图）。
+                    let ir = match archify_ir::build_ir(&project, &diagram_type) {
+                        Ok(value) => value,
+                        Err(message) => {
+                            eprintln!("ERROR: {message}");
+                            return ExitCode::FAILURE;
+                        }
+                    };
                     let target = match out {
                         Some(path) => PathBuf::from(path),
                         // 默认路径与 Python 侧保持一致：<state_dir>/archify-<type>.json
@@ -857,18 +857,27 @@ fn main() -> ExitCode {
                     };
                     match fs::write(&target, body) {
                         Ok(()) => {
-                            let count = ir
-                                .get("components")
-                                .and_then(|v| v.as_array())
-                                .map(|a| a.len())
-                                .unwrap_or(0);
-                            let edges = ir
-                                .get("connections")
-                                .and_then(|v| v.as_array())
-                                .map(|a| a.len())
-                                .unwrap_or(0);
+                            let list_len = |key: &str| {
+                                ir.get(key)
+                                    .and_then(|v| v.as_array())
+                                    .map(|a| a.len())
+                                    .unwrap_or(0)
+                            };
+                            let detail = if diagram_type == "sequence" {
+                                format!(
+                                    "{} 个参与者，{} 条消息",
+                                    list_len("participants"),
+                                    list_len("messages")
+                                )
+                            } else {
+                                format!(
+                                    "{} 个组件，{} 条连线",
+                                    list_len("components"),
+                                    list_len("connections")
+                                )
+                            };
                             println!("已成功导出 Archify IR 至：{}", target.display());
-                            println!("（{count} 个组件，{edges} 条连线）");
+                            println!("（{detail}）");
                             ExitCode::SUCCESS
                         }
                         Err(err) => {

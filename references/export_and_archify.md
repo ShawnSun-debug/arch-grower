@@ -64,17 +64,20 @@ ARCH_ARCHIFY_BIN=<archify 安装路径>/bin/archify.mjs
 | 后端 | 实现 | 状态 |
 |---|---|---|
 | Python | `scripts/arch_engine/archify_ir.py` | ✅ architecture + sequence，均过官方校验器（含中文 id） |
-| Rust | `rust/src/archify_ir.rs` | ⚠️ 仅 architecture；`--type sequence` 会**明确报错**而不是静默降级 |
+| Rust | `rust/src/archify_ir.rs` | ✅ architecture + sequence，均过官方校验器 |
 
-两边映射规则必须保持一致，字段语义对照在 `rust/tests/archify_ir.rs` 里用 fixture 守护。默
-认输出路径两侧一致：`<state_dir>/archify-<diagram_type>.json`。
+两侧对同一份状态产出**逐字节相同**的 IR（标题、参与者、消息、字段顺序全一致），
+由 `rust/tests/archify_ir.rs` 的 fixture 对拍与手工对拍共同守护。默认输出路径一致：
+`<state_dir>/archify-<diagram_type>.json`。
 
-已知差异（有意为之）：Rust 尚未移植 sequence 构造器。插件优先走 Rust 二进制，因此通过插件
-请求时序图时会被明确拒绝并提示改用 Python 引擎——这比静默返回一张架构图要好。
+迁移经验（别重犯）：
 
-本机 Rust 工具链当前损坏：gcc 的 sysroot 指向不存在的 `D:/M/msys64/mingw64`，连最简单的 C
-程序都链接失败；MSVC 工具链也缺 VC++ 环境。这是环境问题、与代码无关，`cargo check
---all-targets` 通过；重新装好工具链后 `cargo test --test archify_ir` 即可完成运行验证。
+- `slug` 必须只认 ASCII。Python 早期用 `str.isalnum()` 会把中文原样放行，
+  Rust 用 `is_ascii_alphanumeric()` 是对的——两边的差异曾导致 IR 被整份拒绝。
+- 中文 id 折成同一 slug 后必须去重，否则组件/参与者撞名。
+- sequence 不支持自消息（from == to），必须过滤。
+- 标题要读 `state.json` 的 `project_root` 取目录名，**不能**用状态目录的父目录
+  （那会拿到 `.../<tmp>/` 这种临时目录名）。
 
 ## 实测状态与已知边界
 

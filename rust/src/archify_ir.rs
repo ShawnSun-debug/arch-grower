@@ -170,11 +170,17 @@ fn title_of(project: &Project) -> String {
             return truncate(trimmed, 80);
         }
     }
-    // 图里通常没有 label，退一步用状态目录的上级目录名（即项目目录）
-    if let Some(name) = project.dir.parent().and_then(|p| p.file_name()) {
-        let text = name.to_string_lossy().trim().to_string();
-        if !text.is_empty() && text != ".arch" {
-            return truncate(&text, 80);
+    // 与 Python 侧完全一致：读 state.json 的 project_root，取其目录名。
+    // 不能用 project.dir.parent()——那会拿到临时状态目录的名字（如 rsseq-xxxx）。
+    let state_file = project.dir.join("state.json");
+    if let Ok(state) = crate::state::read_json(&state_file) {
+        if let Some(root) = state.get("project_root").and_then(Value::as_str) {
+            if let Some(name) = std::path::Path::new(root).file_name() {
+                let text = name.to_string_lossy().trim().to_string();
+                if !text.is_empty() {
+                    return truncate(&text, 80);
+                }
+            }
         }
     }
     "架构图".to_string()
@@ -276,4 +282,143 @@ pub fn build_architecture_ir(project: &Project) -> Value {
         "components": components,
         "connections": connections,
     })
+}
+
+/// 构造 Archify sequence IR（schema_version=1）。
+///
+/// 映射依据与 Python 侧一致：参与者沿横轴按**拓扑序**排列（即数据流方向左→右），
+/// 消息沿纵轴按边的出现顺序推进，`y` 从 160 起每步 +60（schema 最小值 160）。
+/// 回流边标 `variant=return`，语义是响应/回调而不是新请求。
+pub fn build_sequence_ir(project: &Project) -> Value {
+    let graph = &project.graph;
+    let empty = Vec::new();
+    let nodes = graph.get("nodes").and_then(Value::as_array).unwrap_or(&empty);
+
+    let mut flat: Vec<Value> = Vec::new();
+    flatten(nodes, &mut flat);
+
+    // 拓扑序里没有的节点（孤立点）补在后面，否则会被静默丢掉
+    let order = crate::dashboard::topological_order(project);
+    let mut ordered: Vec<String> = order.clone();
+    let flat_ids: Vec<String> = flat.iter().map(|n| text_of(n, "id")).collect();
+    for id in &flat_ids {
+        if !ordered.contains(id) {
+            ordered.push(id.clone());
+        }
+    }
+
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut participants: Vec<Value> = Vec::new();
+    let mut id_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut label_map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+
+    for nid in &ordered {
+        let Some(node) = flat.iter().find(|n| text_of(n, "id") == *nid) else {
+            continue;
+        };
+        let base = slug(nid);
+        let mut unique = base.clone();
+        let mut counter = 0;
+        // 中文 id 会被折成同一个 slug，必须去重，否则组件 id 撞名会让校验器整份拒绝
+        while seen.contains(&unique) {
+            counter += 1;
+            unique = format!("{base}_{counter}");
+        }
+        seen.insert(unique.clone());
+        id_map.insert(nid.clone(), unique.clone());
+
+        let label = label_of(node);
+        label_map.insert(nid.clone(), label.clone());
+
+        let mut part = Map::new();
+        part.insert("id".into(), json!(unique));
+        part.insert("type".into(), json!(component_type(node)));
+        part.insert("label".into(), json!(label));
+        let tag = tag_of(node);
+        if !tag.is_empty() {
+            part.insert("sublabel".into(), json!(tag));
+        }
+        participants.push(Value::Object(part));
+    }
+
+    if participants.len() < 2 {
+        return json!({ "error": "时序图至少需要 2 个节点作为参与者" });
+    }
+
+    let mut both: Vec<Value> = vec![graph.clone()];
+    containers(nodes, &mut both);
+
+    let mut messages: Vec<Value> = Vec::new();
+    let mut y = 160;
+    let mut edge_seen: BTreeSet<String> = BTreeSet::new();
+    for container in &both {
+        let Some(edges) = container.get("edges").and_then(Value::as_array) else {
+            continue;
+        };
+        for edge in edges {
+            let src = text_of(edge, "from");
+            let dst = text_of(edge, "to");
+            let (Some(from), Some(to)) = (id_map.get(&src), id_map.get(&dst)) else {
+                continue;
+            };
+            // Archify 的 sequence 渲染器不支持自消息，直接跳过而不是让整份 IR 被拒
+            if from == to {
+                continue;
+            }
+            if !edge_seen.insert(format!("{from}->{to}")) {
+                continue;
+            }
+
+            let mut label = text_of(edge, "contract");
+            if label.is_empty() || label == "TBD" {
+                // 用节点标签兜底，绝不把内部 id 暴露给读图的人
+                let a = label_map.get(&src).cloned().unwrap_or_else(|| src.clone());
+                let b = label_map.get(&dst).cloned().unwrap_or_else(|| dst.clone());
+                label = format!("{a} → {b}");
+            }
+
+            let mut msg = Map::new();
+            msg.insert("from".into(), json!(from));
+            msg.insert("to".into(), json!(to));
+            msg.insert("y".into(), json!(y));
+            msg.insert("label".into(), json!(truncate(&label, 80)));
+            let kind = text_of(edge, "kind");
+            if kind == "feedback" || kind == "bidirectional" {
+                msg.insert("variant".into(), json!("return"));
+            }
+            messages.push(Value::Object(msg));
+            y += 60;
+        }
+    }
+
+    if messages.is_empty() {
+        return json!({ "error": "时序图至少需要 1 条连线作为消息" });
+    }
+
+    json!({
+        "schema_version": 1,
+        "diagram_type": "sequence",
+        "meta": {
+            "title": format!("{}（时序）", title_of(project)),
+            "locale": "zh-CN",
+            "output": "sequence.html",
+        },
+        "participants": participants,
+        "messages": messages,
+    })
+}
+
+/// 按图型构造 IR。当前支持 architecture 与 sequence。
+pub fn build_ir(project: &Project, diagram_type: &str) -> Result<Value, String> {
+    match diagram_type.trim().to_ascii_lowercase().as_str() {
+        "" | "architecture" => Ok(build_architecture_ir(project)),
+        "sequence" => {
+            let ir = build_sequence_ir(project);
+            match ir.get("error").and_then(Value::as_str) {
+                Some(message) => Err(message.to_string()),
+                None => Ok(ir),
+            }
+        }
+        other => Err(format!("暂不支持的图型：{other}（可选：architecture / sequence）")),
+    }
 }
