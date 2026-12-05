@@ -307,9 +307,7 @@ pub fn handle_request(line: &str) -> Option<Value> {
     if method.starts_with("notifications/") {
         return None;
     }
-    let Some(id) = id else {
-        return None;
-    };
+    let id = id?;
     let result = match method {
         "initialize" => json!({
             "protocolVersion": "2024-11-05",

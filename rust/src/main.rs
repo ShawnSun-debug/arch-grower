@@ -2,7 +2,7 @@
 
 use arch_grower::{archify_ir, dashboard, doctor, focus, lifecycle, model::Project, ops, records_ops, state, subsystem, views};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// 解析 `--key value` / `--key=value` 形式的选项。
@@ -1000,7 +1000,7 @@ fn main() -> ExitCode {
 }
 
 /// 自检：把状态文件读入再按 Python 格式写出，逐字节比对。
-fn roundtrip(state_dir: &PathBuf) -> ExitCode {
+fn roundtrip(state_dir: &Path) -> ExitCode {
     if !state_dir.is_dir() {
         eprintln!("状态目录不存在：{}", state_dir.display());
         return ExitCode::from(2);

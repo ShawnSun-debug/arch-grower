@@ -98,7 +98,7 @@ pub fn commit_with_paths(state_dir: &Path, tag: &str, message: &str, extra: &[St
         if rel.is_absolute() { continue; }
         if let Some(text) = rel.to_str() {
             let text = text.replace('\\', "/");
-            if !existing.iter().any(|p| *p == text) { existing.push(text); }
+            if !existing.contains(&text) { existing.push(text); }
         }
     }
     if existing.is_empty() {

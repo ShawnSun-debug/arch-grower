@@ -27,14 +27,12 @@ pub fn focus(project: &Project, node: Option<&str>) -> String {
     } else {
         project
             .nodes()
-            .iter()
-            .filter(|n| {
+            .iter().rfind(|n| {
                 matches!(
                     n.get("status").and_then(Value::as_str),
                     Some("solid" | "collapsed" | "sealed" | "super_node")
                 )
             })
-            .last()
             .map(|n| model::node_id(n).to_string())
     };
 
@@ -150,7 +148,7 @@ pub fn focus_scoped(project: &Project, node: Option<&str>, scope: &str) -> Strin
     };
     let children = container.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
     let inner_edges = container.get("inner_edges").and_then(Value::as_array).cloned().unwrap_or_default();
-    let focus_id = node.map(str::to_string).or_else(|| children.iter().find(|n| n.get("status").and_then(Value::as_str) == Some("hole")).map(|n| model::node_id(n).to_string())).or_else(|| children.iter().filter(|n| matches!(n.get("status").and_then(Value::as_str), Some("solid"|"collapsed"|"sealed"|"super_node"))).last().map(|n| model::node_id(n).to_string()));
+    let focus_id = node.map(str::to_string).or_else(|| children.iter().find(|n| n.get("status").and_then(Value::as_str) == Some("hole")).map(|n| model::node_id(n).to_string())).or_else(|| children.iter().rfind(|n| matches!(n.get("status").and_then(Value::as_str), Some("solid"|"collapsed"|"sealed"|"super_node"))).map(|n| model::node_id(n).to_string()));
     let mut out = vec![
         "=== 北极星锚点与硬约束 ===".to_string(),
         read_seed(project).unwrap_or_default(),

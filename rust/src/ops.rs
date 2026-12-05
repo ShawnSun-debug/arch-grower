@@ -617,7 +617,7 @@ pub fn add_node(state_dir: &Path, args: &AddNodeArgs) -> Result<String, String> 
         .unwrap()
         .insert("edges".into(), Value::Array(edges));
 
-    let tag = bump_and_commit(
+    let _tag = bump_and_commit(
         state_dir,
         graph,
         &project.config,
@@ -1475,7 +1475,7 @@ pub fn facts(project: &Project, all: bool) -> Result<String, String> {
     for scope in order {
         let items: Vec<&Value> = facts
             .iter()
-            .filter(|f| records::scopes_of(f).iter().any(|s| *s == scope))
+            .filter(|f| records::scopes_of(f).contains(&scope))
             .collect();
         if items.is_empty() {
             continue;

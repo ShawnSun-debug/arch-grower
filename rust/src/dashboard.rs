@@ -441,8 +441,7 @@ fn records_payload(project: &Project, cfg: &Map<String, Value>) -> (Value, Vec<V
     let opens: Vec<Value> = project
         .records_array("open_items")
         .into_iter()
-        .filter(|o| o.get("status").and_then(Value::as_str) != Some("resolved"))
-        .map(|o| o.clone())
+        .filter(|o| o.get("status").and_then(Value::as_str) != Some("resolved")).cloned()
         .collect();
     out.insert("open_items".into(), Value::Array(opens));
     out.insert("legacy_open".into(), Value::from(0));

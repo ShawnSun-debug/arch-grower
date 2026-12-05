@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 const KEPT: [&str; 5] = ["graveyard.md", "ground_truth.md", "open_items.md", "records.json", "config.json"];
 
-fn text<'a>(v: &'a Value, key: &str) -> &'a str { v.get(key).and_then(Value::as_str).unwrap_or("") }
-
 fn bound_source_files(project: &Project) -> Vec<String> {
     fn walk(nodes: &[Value], out: &mut Vec<String>) {
         for node in nodes {

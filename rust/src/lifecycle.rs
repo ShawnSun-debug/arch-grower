@@ -1526,7 +1526,7 @@ pub fn apply_receipt(project: &Project, args: &ReceiptArgs) -> Result<String, St
         .map(|node| {
             node.get("refs")
                 .and_then(Value::as_array)
-                .map(|items| items.iter().map(|item| text_scalar(item)).collect())
+                .map(|items| items.iter().map(text_scalar).collect())
                 .unwrap_or_default()
         })
         .unwrap_or_default();

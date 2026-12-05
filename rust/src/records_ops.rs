@@ -540,16 +540,15 @@ fn chunk_md(text: &str) -> Vec<Chunk> {
             }
             continue;
         }
-        if stripped == records::MARKER || DEFAULT_TITLES.iter().any(|title| *title == stripped) {
+        if stripped == records::MARKER || DEFAULT_TITLES.contains(&stripped) {
             continue;
         }
         if let Some(mark) = fence_marker(raw) {
-            if !(kind == "item" && (raw.starts_with(' ') || raw.starts_with('\t'))) {
-                if kind != "para" {
+            if !(kind == "item" && (raw.starts_with(' ') || raw.starts_with('\t')))
+                && kind != "para" {
                     flush_block(&mut chunks, &mut stack, &mut block, &mut kind);
                     kind = "para".to_string();
                 }
-            }
             block.push(raw.to_string());
             fence = Some(mark);
             continue;

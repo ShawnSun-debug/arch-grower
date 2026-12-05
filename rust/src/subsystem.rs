@@ -42,7 +42,7 @@ fn resolve<'a>(graph: &'a mut Value, scope: &str) -> Result<&'a mut Value, Strin
 fn container_nodes<'a>(container: &'a Value, scope: &str) -> &'a [Value] {
     container.get(nodes_key(scope)).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
-fn container_edges<'a>(container: &'a Value, scope: &str) -> Vec<Value> {
+fn container_edges(container: &Value, scope: &str) -> Vec<Value> {
     container.get(edges_key(scope)).and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
