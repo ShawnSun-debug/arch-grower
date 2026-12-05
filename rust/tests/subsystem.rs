@@ -4,6 +4,11 @@ use arch_grower::model::Project;
 use arch_grower::subsystem::{self, FoldArgs};
 use std::path::{Path, PathBuf};
 
+// 多个用例会改 ARCH_SHADOW / 当前目录，这两个都是进程级全局状态。
+// common::EnvGuard 用一把进程内互斥锁把它们串起来，避免并行时互相覆盖。
+mod common;
+use common::EnvGuard;
+
 fn tests_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests")
 }
@@ -715,7 +720,8 @@ fn shadow_project(case: &str) -> std::path::PathBuf {
 
 #[test]
 fn fork_restores_graph_and_keeps_records() {
-    std::env::set_var("ARCH_SHADOW", "on");
+    // 全程依赖 ARCH_SHADOW=on，不能被并发用例改成 off。
+    let _env = EnvGuard::new(&[("ARCH_SHADOW", "on")]);
     let dir = shadow_project("records");
     arch_grower::ops::collapse(&dir, &arch_grower::ops::CollapseArgs {
         node: "entry_input".into(), label: Some("输入".into()), spec: Some("接收输入".into()),
@@ -744,8 +750,8 @@ fn fork_restores_graph_and_keeps_records() {
 
 #[test]
 fn fork_requires_shadow_and_existing_tag() {
+    let _env = EnvGuard::new(&[("ARCH_SHADOW", "off")]);
     let dir = fresh_copy("ops-init", "fork-guards");
-    std::env::set_var("ARCH_SHADOW", "off");
     let project = Project::load(&dir).unwrap();
     let err = arch_grower::fork::fork(&project, "arch-step-01").unwrap_err();
     assert!(err.contains("ARCH_SHADOW=off"), "{err}");
@@ -753,7 +759,8 @@ fn fork_requires_shadow_and_existing_tag() {
 
 #[test]
 fn fork_reports_rewritten_bound_source_files() {
-    std::env::set_var("ARCH_SHADOW", "on");
+    // 这个用例既改 ARCH_SHADOW 又改进程当前目录，必须全程独占。
+    let _env = EnvGuard::new(&[("ARCH_SHADOW", "on")]);
     let dir = shadow_project("sources");
     let old_cwd = std::env::current_dir().unwrap();
     std::env::set_current_dir(&dir).unwrap();

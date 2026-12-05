@@ -14,4 +14,4 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 cd rust
-cargo test --all-targets --quiet -- --test-threads=1
+cargo test --all-targets --quiet
