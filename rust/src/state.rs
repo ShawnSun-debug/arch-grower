@@ -66,6 +66,50 @@ pub fn roundtrip_check(path: &Path) -> Result<(bool, Option<usize>), String> {
     Ok((false, Some(idx)))
 }
 
+/// 把「工作区 → 外部状态目录」登记进全局索引。
+///
+/// 只在状态目录不在工作区内时调用：外部模式下工作区里没有 `.arch`，
+/// 引擎全靠这张表才能找回来。索引格式与 Python 版保持一致：
+/// `{"projects": {"<小写正斜杠路径>": {"state_dir": ..., "project_root": ...}}}`。
+pub fn register_in_index(workspace: &Path, state_dir: &Path) -> Result<(), String> {
+    let index_file = store_home().join("index.json");
+    let mut root = read_json(&index_file).unwrap_or_else(|_| serde_json::json!({}));
+    if !root.is_object() {
+        root = serde_json::json!({});
+    }
+    let projects = root
+        .as_object_mut()
+        .unwrap()
+        .entry("projects")
+        .or_insert_with(|| serde_json::json!({}));
+    if !projects.is_object() {
+        *projects = serde_json::json!({});
+    }
+    projects.as_object_mut().unwrap().insert(
+        index_key(workspace),
+        serde_json::json!({
+            "state_dir": state_dir.to_string_lossy(),
+            "project_root": workspace.to_string_lossy(),
+        }),
+    );
+    write_json_atomic(&index_file, &root)
+}
+
+/// 从全局索引里移除一条登记（状态迁回工作区后清理）。
+pub fn unregister_from_index(workspace: &Path) -> Result<(), String> {
+    let index_file = store_home().join("index.json");
+    let Ok(mut root) = read_json(&index_file) else {
+        return Ok(());
+    };
+    let Some(projects) = root.get_mut("projects").and_then(|v| v.as_object_mut()) else {
+        return Ok(());
+    };
+    if projects.remove(&index_key(workspace)).is_none() {
+        return Ok(());
+    }
+    write_json_atomic(&index_file, &root)
+}
+
 /// 全局索引位置：`ARCH_STORE_HOME` 优先，否则 `<home>/.arch-grower`。
 /// 与 Python 的 `_store_home()` 一致。
 pub fn store_home() -> PathBuf {

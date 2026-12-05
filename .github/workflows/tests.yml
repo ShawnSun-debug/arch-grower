@@ -6,37 +6,48 @@ on:
 
 jobs:
   test:
-    name: python ${{ matrix.python-version }} on ${{ matrix.os }}
+    name: rust on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        # 引擎现在只有 Rust 实现，三平台都要覆盖——插件按平台分发对应的二进制。
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.10", "3.13"]
-        include:
-          # 中间版本只在 Linux 上覆盖一遍，够抓 3.10/3.13 之间的行为差异。
-          - os: ubuntu-latest
-            python-version: "3.11"
-          - os: ubuntu-latest
-            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: ${{ matrix.python-version }}
-      # 零第三方依赖：没有 requirements.txt，也不需要 pip install。
-      # 刻意不设 PYTHONIOENCODING，让 Windows 作业真正验证管道编码修复。
+          components: clippy, rustfmt
       - name: Run the suite
-        run: python -m unittest discover -s tests -v
+        working-directory: rust
+        run: cargo test --all-targets
 
   lint:
-    name: ruff check
+    name: fmt + clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.13"
-      - run: pip install ruff
-      # pyproject.toml 里有 [tool.ruff]，配了就要跑，否则标准只会静静漂移。
-      - run: ruff check scripts tests
+          components: clippy, rustfmt
+      - name: rustfmt
+        working-directory: rust
+        run: cargo fmt --check
+      - name: clippy
+        working-directory: rust
+        run: cargo clippy --all-targets -- -D warnings
+
+  plugin:
+    name: plugin tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Run the plugin suite
+        working-directory: plugin
+        run: |
+          npm ci || npm install
+          node node_modules/typescript/bin/tsc -p tsconfig.json
+          node --test test/

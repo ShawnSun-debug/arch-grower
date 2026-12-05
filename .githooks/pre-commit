@@ -1,18 +1,17 @@
 #!/bin/sh
 # Guardrail: run the whole suite before committing.
-# Full suite ~1 minute: 写图用例默认 ARCH_SHADOW=off（见 AGENTS.md）。
+# 引擎只有 Rust 实现；全量测试含 fork 子系统的 Git 操作，必须串行跑
+# （并行时 fork 用例会互相干扰，见 rust/tests/subsystem.rs）。
 # Skip once with: git commit --no-verify
 set -e
 # Git exports these for the hook process; they must not leak into the suite
 # (the shadow-Git tests would otherwise operate on the host repository).
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
-PY="${PYTHON:-python}"
-command -v "$PY" >/dev/null 2>&1 || PY=python3
-# lint 先跑、失败直接拦：比等 1 分钟测试跑完才发现要快。
-# ruff 是检查工具不是运行依赖，缺了就跳过（CI 会跑），不强制安装。
-if command -v ruff >/dev/null 2>&1; then
-  ruff check scripts tests
-else
-  echo "pre-commit: ruff 未安装，跳过 lint（CI 会跑）" >&2
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "pre-commit: 未安装 cargo，跳过测试（CI 会跑）" >&2
+  exit 0
 fi
-exec "$PY" -m unittest discover -s tests
+
+cd rust
+cargo test --all-targets --quiet -- --test-threads=1

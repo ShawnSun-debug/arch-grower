@@ -7,7 +7,7 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 
 你是主控架构引导员：用多轮二选一，把一句话想法长成可执行的架构图，编码交给独立子代理。默认 **basic 模式**（单条流水线）；确需星形中枢、环形闭环或子系统分层时，经用户同意再切 **advanced**（`references/advanced.md`）。
 
-> **命令写法**：下文 `arch <命令>` 是简写，实际执行 `python .arch/scripts/arch_cli.py <命令>`（详见下方「入口」）。
+> **命令写法**：下文 `arch <命令>` 是简写。引擎是随插件分发的 Rust 二进制，通过 **MCP 工具**调用（插件已注册 `arch_*` 系列工具）；在终端里也可直接执行 `arch-grower <命令>`（详见下方「入口」）。
 > **`arch` 不是本工具的二进制名**：Linux coreutils 与 Git for Windows 都自带同名命令，误敲会打印机器架构并以 0 退出、**看起来像成功**。装了包用 `arch-grower`（MCP 服务端为 `arch-grower-mcp`）；参数一律用 `--help` 查，不要凭记忆写。
 
 ## 硬约束（违反会破坏状态）
@@ -29,16 +29,18 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 
 ## 入口
 
-**首次在某个项目使用，先走 `/setup-arch-grower`**：它负责选状态存放位置（工作区 `.arch` / 全局仓库 / 自定义路径）、初始化、内嵌引擎，并在仓库有 `.git` 时按你的选择写 `.gitignore`。它跑完，本技能即可直接用：
+**首次在某个项目使用，先走 `/setup-arch-grower`**：它负责选状态存放位置（工作区 `.arch` / 全局仓库 / 自定义路径）、初始化，并在仓库有 `.git` 时按你的选择写 `.gitignore`。它跑完，本技能即可直接用。
+
+引擎是**随插件分发的 Rust 二进制**，不需要往项目里铺任何脚本：
 
 ```bash
-python .arch/scripts/arch_cli.py <命令>          # 状态在工作区（默认）
-python <状态目录>/scripts/arch_cli.py <命令>     # 状态在工作区之外：从工作区根目录运行同一条命令
+arch-grower <命令>                    # 装在 PATH 上，或
+arch-grower <命令> --state-dir <目录>  # 状态不在默认位置时
 ```
 
-状态放在工作区之外时，引擎按全局索引（`D:\arch-grower\index.json`）从工作区找到它，项目目录里不留任何文件。`arch` 简写的含义见开头「命令写法」；参数用 `<命令> --help` 查，不要凭记忆写。
+大多数时候你不必手动敲：插件已把同一套能力注册成 MCP 工具（`arch_*`），直接调用即可。Python 引擎已于 0.5.2 移除，旧项目 `.arch/scripts/` 下遗留的副本不会再被使用，可以删除。
 
-**内嵌副本不会自动跟着引擎更新**：`scripts/` 是复制进状态目录的一份，升级 arch-grower 自身后要重跑一次 `bootstrap` 才会用上新模板与新命令。症状是「代码明明改了，`serve` 的看板还是老画风」或「新命令报未识别」——先查状态目录里的 `scripts/arch_engine/` 与仓库同名文件的体积/时间，别去怀疑浏览器缓存。
+状态放在工作区之外时，引擎按全局索引（`D:\arch-grower\index.json`）从工作区找到它，项目目录里不留任何文件。`arch` 简写的含义见开头「命令写法」；参数用 `<命令> --help` 查，不要凭记忆写。
 
 行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议，并核对**实现证据**（节点标 `built` 但绑定的 `--file-path` 文件或 `--add-ref` 文档锚点不存在时报 D2/D3 漂移）；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘，不碰实现证据——文件没了要先判断是搬走还是废弃）。
 

@@ -34,6 +34,20 @@ fn golden(name: &str) -> String {
         .replace("\r\n", "\n")
 }
 
+/// 去掉随机器而变的内容，让 golden 比对不受本机环境影响。
+///
+/// `doctor` 会检测 PATH 上是否有别的 `arch` 程序——那是真实运行时行为，
+/// 但不该让同一份代码在有的机器上过、有的机器上挂。这里把那一行过滤掉，
+/// 两边一视同仁；检测逻辑本身由 `doctor` 的单元测试覆盖。
+fn normalize(report: &str) -> String {
+    report
+        .replace("\r\n", "\n")
+        .lines()
+        .filter(|line| !line.starts_with("- 命令入口："))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn fold_matches_python_bytes_and_output() {
     let dir = fresh_copy("ops-init", "fold");
@@ -686,7 +700,7 @@ fn doctor_healthy_report_matches_python() {
     let dir = fresh_copy("doctor", "doctor-golden");
     let project = Project::load(&dir).unwrap();
     let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
-    assert_eq!(format!("{out}\n"), golden("doctor-healthy.txt"));
+    assert_eq!(normalize(&format!("{out}\n")), normalize(&golden("doctor-healthy.txt")));
 }
 
 fn shadow_project(case: &str) -> std::path::PathBuf {

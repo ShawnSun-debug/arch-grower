@@ -183,7 +183,7 @@ pub fn doctor(project: &Project, args: &DoctorArgs) -> Result<String, String> {
     if let Some(found) = which("arch") {
         let stem = found.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
         if !stem.starts_with("arch-grower") {
-            out.push(format!("- 命令入口：PATH 上的 `arch` 是别的程序（{}），不是本工具；照着简写敲会打印机器架构并以 0 退出、看起来像成功。请用 `arch-grower` 或 `python .arch/scripts/arch_cli.py`。", found.display()));
+            out.push(format!("- 命令入口：PATH 上的 `arch` 是别的程序（{}），不是本工具；照着简写敲会打印机器架构并以 0 退出、看起来像成功。请用 `arch-grower`。", found.display()));
         }
     }
     let mut planned_graph = graph.clone();

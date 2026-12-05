@@ -18,7 +18,7 @@ Arch-Grower 的画图链路有两条，职责不重叠。选错会做无用功�
 ## `export-ir` 做什么
 
 ```
-python scripts/arch_cli.py export-ir [--out 路径] [--format archify]
+arch-grower export-ir [--out 路径] [--type architecture]
 ```
 
 - **只读**：不改图、不改 `.arch/`，可以随时重复跑，输出稳定。
@@ -104,7 +104,7 @@ ARCH_ARCHIFY_BIN=<archify 安装路径>/bin/archify.mjs
 ## 时序图（--type sequence）
 
 ```
-python scripts/arch_cli.py export-ir --type sequence [--out 路径]
+arch-grower export-ir --type sequence [--out 路径]
 ```
 
 时序图回答的是「谁在什么顺序上调用谁」，我们的图是组件拓扑。投影依据：

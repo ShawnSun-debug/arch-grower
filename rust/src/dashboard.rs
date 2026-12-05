@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 
-const TEMPLATE: &str = include_str!("../../scripts/arch_engine/dashboard_template.html");
+const TEMPLATE: &str = include_str!("../assets/dashboard_template.html");
 
 /// 种子文本：去掉空行与 Markdown 注释行，保留其余全部内容。
 pub fn seed_text(project: &Project) -> String {

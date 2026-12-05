@@ -30,21 +30,19 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 
-# 两个技能共用的载荷：引擎、测试、文档都随包走，避免「技能里没有脚本」。
+# 两个技能共用的载荷。
+#
+# 注意：Python 引擎已于 0.5.2 移除，技能包不再携带 scripts/arch_engine/。
+# 引擎实现统一由 plugin 内的 Rust 二进制提供；技能文档仍保留在包内，
+# 供 agent 读取工作流约定。
 SHARED_FILES = [
     "LICENSE",
     "README.md",
     "MANIFESTO.md",
-    "pyproject.toml",
-    "scripts/arch_cli.py",
-    "scripts/arch_mcp.py",
 ]
 
 SHARED_GLOBS = [
     "references/*.md",
-    "scripts/arch_engine/*.py",
-    "scripts/arch_engine/dashboard_template.html",
-    "tests/*.py",
     "docs/examples/*",
     "docs/images/*",
 ]
@@ -68,20 +66,24 @@ def _repo_commit() -> str:
             capture_output=True,
             text=True,
             timeout=30,
+            check=False,
         )
         return out.stdout.strip() if out.returncode == 0 else "unknown"
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return "unknown"
 
 
 def _engine_version() -> str:
-    sys.path.insert(0, str(REPO / "scripts"))
+    """引擎版本现在来自 Rust 侧；Python 引擎已移除。"""
     try:
-        import arch_engine.common as common
-
-        return getattr(common, "ENGINE_VERSION", "unknown")
-    finally:
-        sys.path.remove(str(REPO / "scripts"))
+        cargo = (REPO / "rust" / "Cargo.toml").read_text(encoding="utf-8")
+    except OSError:
+        return "unknown"
+    for line in cargo.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("version"):
+            return stripped.split("=", 1)[1].strip().strip('"')
+    return "unknown"
 
 
 def _install_one(target: Path, skill_md: Path, version: str, commit: str) -> int:
@@ -113,7 +115,9 @@ def _install_one(target: Path, skill_md: Path, version: str, commit: str) -> int
         if stale.exists():
             stale.unlink()
             print(f"删除过期文件: {name}")
-    for cache in list((target / "scripts").rglob("__pycache__")) + list((target / "tests").rglob("__pycache__")):
+    # 引擎已改为随插件分发的 Rust 二进制，技能包里不再有可清理的 Python 缓存；
+    # 这里只清理历史遗留，保证老安装升级后不残留。
+    for cache in target.rglob("__pycache__"):
         shutil.rmtree(cache, ignore_errors=True)
 
     manifest = {
@@ -127,19 +131,13 @@ def _install_one(target: Path, skill_md: Path, version: str, commit: str) -> int
         encoding="utf-8",
     )
 
-    # Verify with a clean interpreter: the installed copy must import and
-    # report the same engine version (catches half-copies).
-    probe = (
-        "import sys; sys.path.insert(0, r'" + str(target / "scripts") + "');"
-        "import arch_engine.common as c;"
-        "import pathlib;"
-        "t = pathlib.Path(c.__file__).resolve().parent / 'dashboard_template.html';"
-        "print(getattr(c, 'ENGINE_VERSION', 'MISSING') + '|' + str(t.exists()))"
-    )
-    proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60)
-    got = (proc.stdout or "").strip()
-    if proc.returncode != 0 or not got.startswith(version + "|True"):
-        raise SystemExit(f"{target.name} 校验失败（期望 {version}|True，实际 {got!r}）：{proc.stderr[:500]}")
+    # 自校验：技能包必须自带 SKILL.md，且清单里的每个文件都真的落地了
+    # （catches half-copies）。引擎版本来自 Rust 的 Cargo.toml。
+    missing = [name for name in copied if not (target / name).exists()]
+    if not (target / "SKILL.md").exists():
+        missing.append("SKILL.md")
+    if missing:
+        raise SystemExit(f"{target.name} 校验失败，缺少 {len(missing)} 个文件：{missing[:5]}")
     return len(copied)
 
 

@@ -96,7 +96,7 @@ export function engineBinary(
 export function makeRunner(
   projectDir: string,
   python: string,
-  stateDir: string = join(projectDir, '.arch'),
+  stateDir: string = resolveStateDir(projectDir),
   binary: string | null = null,
   pluginRoot: string = PLUGIN_ROOT,
 ): Runner {
@@ -142,7 +142,7 @@ export async function runCli(run: Runner, args: string[]): Promise<{ content: st
 export function createMcpCaller(
   projectDir: string,
   python: string,
-  stateDir: string = join(projectDir, '.arch'),
+  stateDir: string = resolveStateDir(projectDir),
   binary: string | null = null,
 ): ArchCaller {
   const launch = binary ? { command: binary, args: ['mcp'], env: { ARCH_STATE_DIR: stateDir } } : null
@@ -168,10 +168,14 @@ export function resolveStateDir(projectDir: string): string {
   const indexFile = join(storeHome(), 'index.json')
   try {
     if (existsSync(indexFile)) {
-      const data = JSON.parse(readFileSync(indexFile, 'utf8')) as { projects?: Record<string, string> }
+      const data = JSON.parse(readFileSync(indexFile, 'utf8')) as {
+        projects?: Record<string, { state_dir?: string } | string>
+      }
       const key = projectDir.replace(/\\/g, '/').toLowerCase()
       const hit = data.projects?.[key]
-      if (hit && existsSync(hit)) return hit
+      // 索引值为 { state_dir, project_root }；兼容早期直接存字符串的写法。
+      const stateDir = typeof hit === 'string' ? hit : hit?.state_dir
+      if (stateDir && existsSync(stateDir)) return stateDir
     }
   } catch {
     // 索引损坏时当作没有，退回工作区路径，让调用方给出初始化提示。

@@ -55,12 +55,24 @@ export class McpSession {
   close(): void {
     this.disposed = true
     this.failAll(new Error('MCP 会话已关闭。'))
-    if (this.child) {
-      this.child.stdin.end()
-      this.child.kill()
-      this.child = null
-    }
+    const child = this.child
+    this.child = null
     this.ready = null
+    if (!child) return
+    // 顺序很关键：先关流再 kill。子进程的 stdio 是管道，只要管道还开着
+    // Node 的事件循环就不会退出——在 Windows 上表现为「测试全过但进程挂住」。
+    try {
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+      child.stdin?.end()
+    } catch {
+      // 流可能已经关闭，忽略
+    }
+    try {
+      child.kill()
+    } catch {
+      // 进程可能已经退出
+    }
   }
 
   private async ensureReady(): Promise<void> {

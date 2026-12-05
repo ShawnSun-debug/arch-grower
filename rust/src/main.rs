@@ -102,8 +102,62 @@ fn open_project(state_dir: Option<String>) -> Result<Project, ExitCode> {
     }
 }
 
+/// 打印用法摘要。按命令给出各自的关键参数，避免用户凭记忆写参数。
+fn print_help(topic: &str) {
+    let specific = match topic {
+        "init" => Some("init --seed <一句话意图> [--preset standard|lean] [--topology pipeline] [--mode basic]"),
+        "add-node" => Some("add-node --node <id> --label <名> [--spec <一句话>] [--type backend] [--status hole]"),
+        "collapse" => Some("collapse --node <id> --label <名> --spec <一句话>"),
+        "connect" => Some("connect --from <id> --to <id> [--contract <契约>] [--kind unidirectional]"),
+        "export-ir" => Some("export-ir [--out <路径>] [--type architecture|sequence]"),
+        "export-ui" => Some("export-ui [--out <路径>]"),
+        "serve" => Some("serve [--port 7701]"),
+        "status" => Some("status"),
+        _ => None,
+    };
+    match specific {
+        Some(usage) => {
+            println!("用法：arch-grower {usage}");
+            println!("通用：--state-dir <目录> 指定状态位置（也在全局索引里自动查找）");
+        }
+        None => {
+            println!("用法：arch-grower <命令> [选项]");
+            println!();
+            println!("常用命令：");
+            for line in [
+                "  init        初始化项目（需 --seed）",
+                "  add-node    加一个待定节点",
+                "  collapse    锁定节点（需 --label --spec）",
+                "  connect     连边（需 --from --to）",
+                "  status      项目总览",
+                "  serve       起本地看板",
+                "  export-ui   导出交互式看板 HTML",
+                "  export-ir   导出 Archify IR（architecture / sequence）",
+                "  version     打印版本",
+            ] {
+                println!("{line}");
+            }
+            println!();
+            println!("用 `arch-grower <命令> --help` 看该命令的参数。");
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+
+    // `--help`/`-h` 必须在解析前拦下：否则会被当成位置参数吃掉，
+    // 报出「节点 '' 不存在」这类与真实意图无关的错误。
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        let topic = args
+            .iter()
+            .find(|a| !a.starts_with('-'))
+            .map(String::as_str)
+            .unwrap_or("");
+        print_help(topic);
+        return ExitCode::SUCCESS;
+    }
+
     let state_dir = take_option(&mut args, "--state-dir");
 
     match args.first().map(String::as_str) {
@@ -143,6 +197,13 @@ fn main() -> ExitCode {
                 .unwrap_or_else(|| root.join(".arch"));
             match ops::init(&target, &root, &args) {
                 Ok(text) => {
+                    // 状态在工作区之外时登记全局索引——否则后续命令无从找回状态。
+                    let inside = target.starts_with(&root);
+                    if !inside {
+                        if let Err(err) = state::register_in_index(&root, &target) {
+                            eprintln!("WARN: 登记全局索引失败（后续命令需显式 --state-dir）：{err}");
+                        }
+                    }
                     println!("{text}");
                     ExitCode::SUCCESS
                 }

@@ -11,7 +11,9 @@ use crate::state;
 use serde_json::{Map, Value};
 use std::path::Path;
 
-pub const SPEC_MAX_CHARS: usize = 240;
+// 与 Python 版保持一致（原 common.py 的 SPEC_MAX_CHARS=80）。
+// 曾是 240，属移植时的无意识漂移：同一份文档在两个后端会得到不同的约束。
+pub const SPEC_MAX_CHARS: usize = 80;
 const NODE_ROLES: [&str; 4] = ["entry", "exit", "hub", "spoke"];
 
 pub struct CollapseArgs {
