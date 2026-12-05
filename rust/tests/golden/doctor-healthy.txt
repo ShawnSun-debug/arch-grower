@@ -1,0 +1,14 @@
+# arch doctor
+
+## 图结构 (ARCH_INVARIANTS=strict)
+OK：没有发现违规。
+
+
+## 实现证据
+OK：已绑定的实现文件与文档引用都真实存在。
+## 记录作用域
+OK：没有失效作用域。
+
+## 运行环境
+- git：可用
+- 影子快照：关闭（ARCH_SHADOW=off）

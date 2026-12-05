@@ -616,3 +616,75 @@ fn patch_matches_python_golden() {
     assert_eq!(format!("{out}\n"), golden("patch-stdout.txt"));
     assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), std::fs::read(tests_root().join("golden").join("patch-graph.json")).unwrap());
 }
+
+#[test]
+fn doctor_healthy_project_is_read_only() {
+    let dir = fresh_copy("ops-init", "doctor-healthy");
+    let before = std::fs::read(dir.join("graph.json")).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
+    assert!(out.starts_with("# arch doctor"), "{out}");
+    assert!(out.contains("OK：没有发现违规。"), "{out}");
+    assert!(out.contains("OK：没有失效作用域。"), "{out}");
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), before, "doctor 默认必须只读");
+}
+
+#[test]
+fn doctor_reports_self_loop_and_repairs_only_with_yes() {
+    let dir = fresh_copy("ops-init", "doctor-loop");
+    let mut graph = Project::load(&dir).unwrap().graph;
+    let id = graph["nodes"][0]["id"].as_str().unwrap().to_string();
+    graph["edges"].as_array_mut().unwrap().push(serde_json::json!({"from": id, "to": id, "kind": "primary"}));
+    arch_grower::state::write_json_atomic(&dir.join("graph.json"), &graph).unwrap();
+    let before = std::fs::read(dir.join("graph.json")).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
+    assert!(out.contains("[GraphInvariant:I3]"), "{out}");
+    assert!(out.contains("arch disconnect"), "{out}");
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), before);
+    let dry = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: true, yes: false }).unwrap();
+    assert!(dry.contains("dry-run"), "{dry}");
+    assert_eq!(std::fs::read(dir.join("graph.json")).unwrap(), before);
+    let fixed = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: true, yes: true }).unwrap();
+    assert!(fixed.contains("已修复"), "{fixed}");
+    let after = Project::load(&dir).unwrap().graph;
+    assert!(!after["edges"].as_array().unwrap().iter().any(|e| e["from"] == e["to"]));
+}
+
+#[test]
+fn doctor_reports_warn_mode_and_orphan_scopes() {
+    let dir = fresh_copy("ops-init", "doctor-orphans");
+    let rec_path = dir.join("records.json");
+    let mut rec: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&rec_path).unwrap()).unwrap();
+    rec["facts"].as_array_mut().unwrap().push(serde_json::json!({
+        "id": "GT-999", "text": "孤儿", "constraint": "", "detail": "", "scope": ["deleted_node"], "source": "", "date": "2026-01-01"
+    }));
+    std::fs::write(&rec_path, serde_json::to_string_pretty(&rec).unwrap()).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
+    assert!(out.contains("GT-999 → deleted_node"), "{out}");
+    assert!(out.contains("arch rescope"), "{out}");
+}
+
+#[test]
+fn doctor_reports_missing_files_and_built_without_files() {
+    let dir = fresh_copy("ops-init", "doctor-evidence");
+    collapse_node(&dir, "core_transform");
+    let mut graph = Project::load(&dir).unwrap().graph;
+    let node = graph["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "core_transform").unwrap();
+    node["impl"] = serde_json::json!("built");
+    node["file_path"] = serde_json::json!("src/missing.rs");
+    arch_grower::state::write_json_atomic(&dir.join("graph.json"), &graph).unwrap();
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
+    assert!(out.contains("[D2 漂移]"), "{out}");
+    assert!(out.contains("src/missing.rs"), "{out}");
+}
+
+#[test]
+fn doctor_healthy_report_matches_python() {
+    let dir = fresh_copy("doctor", "doctor-golden");
+    let project = Project::load(&dir).unwrap();
+    let out = arch_grower::doctor::doctor(&project, &arch_grower::doctor::DoctorArgs { fix: false, yes: false }).unwrap();
+    assert_eq!(format!("{out}\n"), golden("doctor-healthy.txt"));
+}

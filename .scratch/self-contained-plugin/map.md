@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [09 doctor 健康检查](issues/09-doctor-health.md)
+- [10 fork 快照回退](issues/10-fork-snapshots.md)
 
 ## Fog
 

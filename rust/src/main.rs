@@ -1,6 +1,6 @@
 //! 二进制入口。P1：只读命令（status / export-ui / serve）；写命令在 P2 接入。
 
-use arch_grower::{dashboard, focus, lifecycle, model::Project, ops, records_ops, state, subsystem, views};
+use arch_grower::{dashboard, doctor, focus, lifecycle, model::Project, ops, records_ops, state, subsystem, views};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -200,6 +200,19 @@ fn main() -> ExitCode {
                     eprintln!("ERROR: 未知 graveyard 子命令 '{other}'。可选：add / list。");
                     ExitCode::FAILURE
                 }
+            }
+        }
+        Some("doctor") => {
+            let doctor_args = doctor::DoctorArgs {
+                fix: args.iter().any(|a| a == "--fix"),
+                yes: args.iter().any(|a| a == "--yes"),
+            };
+            match open_project(state_dir) {
+                Ok(project) => match doctor::doctor(&project, &doctor_args) {
+                    Ok(text) => { println!("{text}"); ExitCode::SUCCESS }
+                    Err(msg) => { eprintln!("ERROR: {msg}"); ExitCode::FAILURE }
+                },
+                Err(code) => code,
             }
         }
         Some("patch") => {

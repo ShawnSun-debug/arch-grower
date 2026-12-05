@@ -451,6 +451,14 @@ mod tests {
     }
 
     #[test]
+    fn doctor_fix_and_apply_map_to_cli_flags() {
+        let args = serde_json::json!({"fix": true, "apply": true}).as_object().cloned().unwrap();
+        let argv = translate_args("arch_doctor", &args);
+        assert!(argv.iter().any(|a| a == "--fix"));
+        assert!(argv.iter().any(|a| a == "--yes"));
+    }
+
+    #[test]
     fn every_ported_tool_has_a_command_mapping() {
         let args = Map::new();
         for tool in [
