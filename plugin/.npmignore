@@ -1,0 +1,9 @@
+# 运行时不使用的构建/缓存产物
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/node_modules/
+**/*.tsbuildinfo
+**/*.log
