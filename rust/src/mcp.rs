@@ -102,7 +102,7 @@ fn translate_args(tool: &str, args: &Map<String, Value>) -> Vec<String> {
         }
         let Some(flag) = flag_for(tool, key) else { continue };
         match value {
-            Value::String(s) if s.is_empty() => {}
+            Value::String(s) if s.trim().is_empty() => {}
             Value::String(s) => {
                 out.push(flag);
                 out.push(s.clone());
@@ -257,6 +257,12 @@ fn call_tool(name: &str, args: &Map<String, Value>) -> Value {
             Ok(text) => text_result(text, false),
             Err(msg) => text_result(msg, true),
         };
+    }
+    if name == "arch_bootstrap" {
+        return text_result(
+            "插件已自带 Rust 引擎，无需 bootstrap Python 脚本。直接调用 arch_init 初始化项目即可；如需显式引擎路径，可设置 ARCH_GROWER_BIN。".to_string(),
+            false,
+        );
     }
     let Some(mut argv) = command_for(name, args) else {
         return text_result(
@@ -510,6 +516,7 @@ mod tests {
             assert!(command_for(tool, &args).is_some(), "{tool} 缺少命令映射");
         }
         assert_eq!(command_for("arch_apply_receipt", &args), None);
+        // bootstrap 由 call_tool 直接给出自包含说明，不依赖 CLI 映射。
         assert_eq!(command_for("arch_bootstrap", &args), None);
     }
 }

@@ -16,7 +16,7 @@ Status: active
 
 ## Frontier
 
-- [12 一键无 Python 验收](issues/12-one-install-acceptance.md)
+- [x] 12 一键无 Python 验收（34/34 工具通过）
 
 ## Fog
 

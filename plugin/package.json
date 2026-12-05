@@ -76,7 +76,8 @@
     "pretest": "npm run build && npm run assemble-engine",
     "prepack": "npm run build && npm run assemble-engine",
     "smoke:package": "node test/package-smoke.mjs",
-    "sync-tools": "node scripts/sync-tools.mjs"
+    "sync-tools": "node scripts/sync-tools.mjs",
+    "smoke:one-install": "node test/one-install.mjs"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

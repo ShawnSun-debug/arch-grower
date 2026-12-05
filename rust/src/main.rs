@@ -633,7 +633,8 @@ fn main() -> ExitCode {
         ),
         Some("apply-receipt") => {
             let force = take_flag(&mut args, "--force");
-            let path = args.iter().find(|a| !a.starts_with("--")).cloned();
+            let sub_pos = args.iter().position(|a| a == "apply-receipt");
+            let path = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && sub_pos.map(|p| *i > p).unwrap_or(true)).map(|(_, a)| a.clone()).next();
             match (path, open_project(state_dir)) {
                 (Some(path), Ok(project)) => {
                     let payload = match std::fs::read_to_string(&path)

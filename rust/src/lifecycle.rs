@@ -1556,7 +1556,7 @@ pub fn apply_receipt(project: &Project, args: &ReceiptArgs) -> Result<String, St
     let state_args = crate::ops::SetNodeStateArgs {
         node: node_id.clone(),
         impl_: Some(impl_level),
-        verify: Some(verify_level),
+        verify: if verify_level.trim().is_empty() { None } else { Some(verify_level) },
         verify_date: None,
         refs: if merged_refs.is_empty() {
             None
