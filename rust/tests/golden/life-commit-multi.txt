@@ -1,2 +1,2 @@
-节点 'core_transform' 代码已锚定至 rust\src\lib.rs, rust\src\main.rs，影子快照 node-core_transform-s02 已生成，实现进度记为 built。
+节点 'core_transform' 代码已锚定至 rust/src/lib.rs, rust/src/main.rs，影子快照 node-core_transform-s02 已生成，实现进度记为 built。
 验证程度仍为 未验证；测过后用 arch set-node-state --verify unit|api|device 记录。

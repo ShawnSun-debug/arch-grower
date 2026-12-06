@@ -141,18 +141,26 @@ fn run_case(case: &str, fixture: &str, steps: &[Cmd]) {
         );
     }
     let actual = outputs.last().expect("至少一步");
+    // `BLESS_GOLDEN=1` 时把当前实际输出写回 golden，而不是断言。
+    // golden 里有些字段是内容哈希（graveyard.md 等），输入一变就要重算；
+    // 手工算哈希既易错又说不清来由，留一个显式的重生成入口更可靠。
+    let bless = std::env::var("BLESS_GOLDEN").is_ok();
     // 先比文件字节：它只受本模块的状态变更影响，与 focus 渲染无关。
     for name in KEY_FILES {
         let expected_path = golden(case, name);
+        let got = std::fs::read(dir.join(name)).unwrap();
+        if bless {
+            std::fs::write(&expected_path, &got).unwrap();
+            continue;
+        }
         if !expected_path.exists() {
             continue;
         }
         let want = std::fs::read(&expected_path).unwrap();
-        let got = std::fs::read(dir.join(name)).unwrap();
         assert_eq!(
             got,
             want,
-            "{case} / {name} 与 Python 字节不一致：\n实际:\n{}\n期望:\n{}",
+            "{case} / {name} 与预期字节不一致：\n实际:\n{}\n期望:\n{}",
             String::from_utf8_lossy(&got),
             String::from_utf8_lossy(&want)
         );
@@ -253,7 +261,7 @@ fn commit_node_binds_single_file() {
         "rich",
         &[Cmd::CommitNode(CommitNodeArgs {
             node: "entry_input".into(),
-            files: vec![r"rust\src\lib.rs".into()],
+            files: vec![r"rust/src/lib.rs".into()],
             scope: String::new(),
         })],
     );
@@ -266,7 +274,7 @@ fn commit_node_binds_multiple_files() {
         "ops-init",
         &[Cmd::CommitNode(CommitNodeArgs {
             node: "core_transform".into(),
-            files: vec![r"rust\src\lib.rs".into(), r"rust\src\main.rs".into()],
+            files: vec![r"rust/src/lib.rs".into(), r"rust/src/main.rs".into()],
             scope: String::new(),
         })],
     );
@@ -279,7 +287,7 @@ fn commit_node_rejects_missing_file() {
         "rich",
         &[Cmd::CommitNode(CommitNodeArgs {
             node: "entry_input".into(),
-            files: vec![r"rust\src\nope.rs".into()],
+            files: vec![r"rust/src/nope.rs".into()],
             scope: String::new(),
         })],
     );
@@ -321,8 +329,8 @@ fn receipt_writes_state_and_refs() {
                 "node": "core_transform",
                 "impl": "built",
                 "verify": "unit",
-                "files": [r"rust\src\lib.rs"],
-                "tests": [r"rust\src\lib.rs::lifecycle"],
+                "files": [r"rust/src/lib.rs"],
+                "tests": [r"rust/src/lib.rs::lifecycle"],
                 "notes": "补了冒烟测试",
             }),
             force: false,
@@ -340,7 +348,7 @@ fn receipt_force_records_graveyard() {
                 "node": "core_transform",
                 "impl": "built",
                 "verify": "unit",
-                "files": [r"rust\src\nope.rs"],
+                "files": [r"rust/src/nope.rs"],
                 "notes": "临时跳过",
             }),
             force: true,

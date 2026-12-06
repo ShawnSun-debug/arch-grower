@@ -8,7 +8,7 @@
       "status": "solid",
       "type": "port",
       "spec": "把文件切成多块同时下载，断了能接着下。分片大小自适应，失败重试三次。客户端与服务端各存一份进度。",
-      "file_path": "rust\\src\\lib.rs",
+      "file_path": "rust/src/lib.rs",
       "last_tag": "node-entry_input-s04",
       "impl": "built"
     },

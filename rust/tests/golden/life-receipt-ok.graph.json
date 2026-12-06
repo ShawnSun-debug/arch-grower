@@ -17,7 +17,7 @@
       "status": "hole",
       "type": "port",
       "spec": "待定义核心业务变换逻辑",
-      "file_path": "rust\\src\\lib.rs",
+      "file_path": "rust/src/lib.rs",
       "last_tag": "",
       "impl": "built",
       "verify": {
@@ -25,7 +25,7 @@
         "date": "2026-12-02"
       },
       "refs": [
-        "test:rust\\src\\lib.rs::lifecycle"
+        "test:rust/src/lib.rs::lifecycle"
       ]
     },
     {

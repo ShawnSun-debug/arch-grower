@@ -18,8 +18,8 @@
       "type": "port",
       "spec": "待定义核心业务变换逻辑",
       "file_path": [
-        "rust\\src\\lib.rs",
-        "rust\\src\\main.rs"
+        "rust/src/lib.rs",
+        "rust/src/main.rs"
       ],
       "last_tag": "node-core_transform-s02",
       "impl": "built"

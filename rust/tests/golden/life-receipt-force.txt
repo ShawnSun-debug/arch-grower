@@ -1,6 +1,6 @@
 已用 --force 跳过核验，以下证据未通过：
-  - 文件不存在：rust\src\nope.rs
+  - 文件不存在：rust/src/nope.rs
 已记入 graveyard：回执跳过核验（便于日后追问）。
 已更新节点 'core_transform' 的状态，快照 state-core_transform-s04：已实现 · 单测 2026-12-02
-实现文件：rust\src\nope.rs
+实现文件：rust/src/nope.rs
 备注：临时跳过

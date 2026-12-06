@@ -5,7 +5,7 @@
   },
   "rendered": {
     "ground_truth.md": "sha256:690ec2e4b6f6a3f95f1351ccfdda8ad4d5fb63bfecde2976a06c81e3e7c22698",
-    "graveyard.md": "sha256:40d230a601e781bd81fa82fb46999ccfb363a94f85221bf71d3ca9e39698035f",
+    "graveyard.md": "sha256:e1fae8fe2d9539f5c2a24c29ff5bcd52e94df318b99627dbc2440c5250f753a8",
     "open_items.md": "sha256:455bd7e5fe3418011cb328bce055340c15e42fd4aed1f21f312e0f56b56d4c5d"
   },
   "facts": [
@@ -35,7 +35,7 @@
       "id": "GY-02",
       "node": "core_transform",
       "scheme": "回执跳过核验",
-      "reason": "文件不存在：rust\\src\\nope.rs",
+      "reason": "文件不存在：rust/src/nope.rs",
       "date": "2026-12-02",
       "detail": ""
     }
