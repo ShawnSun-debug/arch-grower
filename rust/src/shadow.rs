@@ -91,20 +91,33 @@ pub fn commit_with_paths(state_dir: &Path, tag: &str, message: &str, extra: &[St
         .filter(|f| state_dir.join(f).exists())
         .map(|f| format!("{prefix}{f}"))
         .collect();
+    // 源码文件相对项目根给出；git 的 add 需要相对 work-tree 的路径，
+    // 而 work-tree 是 state_dir 的父目录（.arch 在项目内时）。
+    // 早先拿 state_dir 当基准，导致 strip_prefix 失败、退回绝对路径后
+    // 被 `if rel.is_absolute() { continue }` 静默跳过——源码压根没进快照，
+    // fork 回滚后自然还是新内容（macOS 上因此读回 v2 而不是 v1）。
+    let work_tree = if prefix.is_empty() {
+        state_dir.to_path_buf()
+    } else {
+        state_dir.parent().unwrap_or(state_dir).to_path_buf()
+    };
     for path in extra {
         let raw = path.trim();
         if raw.is_empty() { continue; }
-        // 源码文件相对 state_dir 的父目录（项目根）给出；转成相对 work tree 的路径。
-        let base = state_dir;
         let candidate = std::path::Path::new(raw);
-        let resolved = if candidate.is_absolute() { candidate.to_path_buf() } else { std::env::current_dir().unwrap_or_else(|_| base.to_path_buf()).join(candidate) };
-        let rel = resolved.strip_prefix(base).map(|p| p.to_path_buf()).unwrap_or_else(|_| {
-            // state_dir 在项目内：向上找项目根，保留 ../ 形式不行，改用一个兼容路径。
-            resolved.clone()
-        });
-        // 工作树外的文件无法被 git 跟踪；绑定仍然有效（commit-node 负责记录），
-        // 但快照只能包含工作树内路径，不能让整次提交因此失败。
-        if rel.is_absolute() { continue; }
+        let resolved = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .unwrap_or_else(|_| work_tree.clone())
+                .join(candidate)
+        };
+        let rel = match resolved.strip_prefix(&work_tree) {
+            Ok(p) => p.to_path_buf(),
+            // 工作树外的文件无法被 git 跟踪；绑定仍然有效（commit-node 负责记录），
+            // 但快照只能包含工作树内路径，不能让整次提交因此失败。
+            Err(_) => continue,
+        };
         if let Some(text) = rel.to_str() {
             let text = text.replace('\\', "/");
             if !existing.contains(&text) { existing.push(text); }
