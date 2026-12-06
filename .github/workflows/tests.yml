@@ -30,6 +30,16 @@ jobs:
       - name: Run the suite
         working-directory: rust
         run: cargo test --all-targets
+      # 失败时用 ::error:: 把关键行写进 annotation——未认证访问也能读到。
+      # 只在 ubuntu 上跑：三平台同一份代码，先定位一个平台的原因。
+      - name: Report failures
+        if: failure() && runner.os == 'Linux'
+        working-directory: rust
+        shell: bash
+        run: |
+          cargo test --all-targets --no-fail-fast 2>&1 | grep -E "(^failures:|^test .* FAILED|panicked at|assertion.*failed)" | head -20 | while IFS= read -r line; do
+            echo "::error::$line"
+          done || true
 
   lint:
     name: clippy
