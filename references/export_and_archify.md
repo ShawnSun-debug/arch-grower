@@ -57,18 +57,17 @@ ARCH_ARCHIFY_BIN=<archify 安装路径>/bin/archify.mjs
 - Archify 不随插件打包，必须单独装。它自带上百个文件和约 23MB 资源，塞进 wheel 会破坏"零第三方依赖"这条硬约束。
 - 真实调用点是 `plugin/src/tools.ts`：`arch_export_ir` 执行成功后自动尝试渲染，结果追加一行路径说明；未启用就静默跳过。
 
-## 两个后端都已实现 export-ir
+## 实现与校验
 
-插件**优先走 Rust 二进制**（`plugin/src/engine.ts`），找不到才回落 Python CLI。因此两条路径都必须实现，否则大部分用户调用不到：
+0.6.0 起引擎只有 Rust 实现：
 
-| 后端 | 实现 | 状态 |
-|---|---|---|
-| Python | `scripts/arch_engine/archify_ir.py` | ✅ architecture + sequence，均过官方校验器（含中文 id） |
-| Rust | `rust/src/archify_ir.rs` | ✅ architecture + sequence，均过官方校验器 |
+| 实现 | 状态 |
+|---|---|
+| `rust/src/archify_ir.rs` | ✅ architecture + sequence，均过官方校验器 |
 
-两侧对同一份状态产出**逐字节相同**的 IR（标题、参与者、消息、字段顺序全一致），
-由 `rust/tests/archify_ir.rs` 的 fixture 对拍与手工对拍共同守护。默认输出路径一致：
-`<state_dir>/archify-<diagram_type>.json`。
+插件调用 `arch_export_ir` 时走同一个二进制；若配了可选的 Archify 渲染，由 `plugin/src/archify-render.ts` 在导出后接着渲染成 HTML → SVG/PNG。
+
+产物与规则：默认输出 `<state_dir>/archify-<diagram_type>.json`，
 
 迁移经验（别重犯）：
 

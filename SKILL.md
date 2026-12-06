@@ -14,7 +14,7 @@ description: Progressive, autoregressive architecture facilitator. Use when star
 
 - **状态只经 CLI / MCP 修改**。绝不用编辑工具直接改写 `.arch/graph.json` 或 `.arch/records.json`；`ground_truth.md`、`graveyard.md`、`open_items.md` 由工具生成，只读，不要手改。
 - **主对话不读业务源码、不写实现、不贴长报错**。编码、测试、排错一律派给临时子代理，主对话保留架构决策。**例外：维护 arch-grower 自身**（引擎、模板、测试）属于主对话职责——"业务源码"特指被推演的目标项目，改本工具时没有"业务"可言。
-- **`focus` 先行**。任务开始、状态变更、上下文压缩后，先用 `arch focus`（或 `focus --node <id>`）取切片，再动手。**没有 `.arch/` 时不适用**——不要为了满足这条去 `init`。
+- **`focus` 先行**。任务开始、状态变更、上下文压缩后，先用 `arch-grower focus`（或 `focus --node <id>`）取切片，再动手。**没有 `.arch/` 时不适用**——不要为了满足这条去 `init`。
 - **人定策略，机定机制**。只向用户确认业务方向与代价取舍；依赖选型、重试参数、内部命名按最佳实践自行补齐。需要环境事实（现有代码怎么写、某库是否支持）就派子代理去查，不要问用户。
 
 ## 先判断这一轮要什么
@@ -44,7 +44,7 @@ arch-grower <命令> --state-dir <目录>  # 状态不在默认位置时
 
 行为可疑、或 `fork` / `fold` / `unfold` 报错后先跑 `arch doctor`：只读体检，列出不变式违规与修复建议，并核对**实现证据**（节点标 `built` 但绑定的 `--file-path` 文件或 `--add-ref` 文档锚点不存在时报 D2/D3 漂移）；`--fix` 可自愈自环边、完全重复的边、失效记录作用域（默认 dry-run，`--yes` 才写盘，不碰实现证据——文件没了要先判断是搬走还是废弃）。
 
-MCP 宿主（stdio 服务端，用 `ARCH_ROOT` 钉住项目根）的注册方式与 `tools/list` 的模式过滤见 `README.md`。
+MCP 宿主（stdio 服务端，用 `ARCH_STATE_DIR` 指向项目的 `.arch`）的注册方式与 `tools/list` 的模式过滤见 `README.md`。
 
 ## 需求对齐（每轮必做）
 

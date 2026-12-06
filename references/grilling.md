@@ -55,7 +55,7 @@ frontier 是「前置条件都已确定、现在就能问」的那些问题。�
 
 | 产物 | 命令 |
 | :--- | :--- |
-| 已定的决策与硬约束 | `arch verify --fact ... --constraint ... --scope <节点>` |
+| 已定的决策与硬约束 | `arch-grower verify --fact ... --constraint ... --scope <节点>` |
 | 尚未定的问题 | `arch open add --question ... --kind decision --owner user --blocking` |
 | 被否决的方向 | `arch reset-node --reason` 或 `arch graveyard add` |
 

@@ -54,7 +54,7 @@ arch patch --in "$SCOPE" --ops '[
 - 不能创建、修改或删除子系统节点，也不能改端口 / 溯源。这些只能通过 `fold` / `promote` / `unfold` 完成。
 - 无论 `ARCH_INVARIANTS` 怎么设置，`patch` 都会强制做结构校验。例如删掉子系统的入口子节点会被拒绝，错误中会带 `[GraphInvariant:I7]`。
 
-**结构校验**：每次写图前，引擎都会检查图结构是否完整（ID 唯一、连线端点存在、端口与溯源可解析等）。语义命令触发 `[GraphInvariant:Ix]` 时，说明是引擎内部错误，不是用户输入有问题：先跑 `arch doctor` 看完整违规与修复命令，用 `arch fork` 回退到上一个快照。环境变量 `ARCH_INVARIANTS=off|warn|strict` 控制普通命令的处理方式，默认 `strict`：发现硬违规即拒绝写入；`warn` 只打印告警、仍然写入，仅在明确知道后果时使用。
+**结构校验**：每次写图前，引擎都会检查图结构是否完整（ID 唯一、连线端点存在、端口与溯源可解析等）。语义命令触发 `[GraphInvariant:Ix]` 时，说明是引擎内部错误，不是用户输入有问题：先跑 `arch-grower doctor` 看完整违规与修复命令，用 `arch fork` 回退到上一个快照。环境变量 `ARCH_INVARIANTS=off|warn|strict` 控制普通命令的处理方式，默认 `strict`：发现硬违规即拒绝写入；`warn` 只打印告警、仍然写入，仅在明确知道后果时使用。
 
 ## 4. 记录维护
 
@@ -66,9 +66,9 @@ arch patch --in "$SCOPE" --ops '[
 
 ## 5. 迁移旧项目
 
-`focus` 返回 `[RECORDS_NOT_MIGRATED]` 时，项目的事实与墓志仍是旧格式，每次都全文拼接。征得用户同意后运行 `arch migrate-records`，再按下面的步骤处理迁移结果。
+`focus` 返回 `[RECORDS_NOT_MIGRATED]` 时，项目的事实与墓志仍是旧格式，每次都全文拼接。征得用户同意后运行 `arch-grower migrate-records`，再按下面的步骤处理迁移结果。
 
-`arch migrate-records` 不解析旧 `ground_truth.md` / `graveyard.md` 的内容，而是把它们原样切成小块，存为待处理的迁移原文（`legacy`）：
+`arch-grower migrate-records` 不解析旧 `ground_truth.md` / `graveyard.md` 的内容，而是把它们原样切成小块，存为待处理的迁移原文（`legacy`）：
 
 - 每个列表条目连同缩进的续行是一块。
 - 其余段落（状态表、长段叙述、代码块）按所在标题各成一块。
@@ -78,10 +78,10 @@ arch patch --in "$SCOPE" --ops '[
 
 1. `arch legacy show` 显示下一条待处理原文（也可 `--id LG-xx`）。
 2. 判断类型，用对应命令记录（一块可以拆成多条）：
-   - 决策与硬约束 → `arch verify --fact --constraint --scope <节点/阶段>`；只在约束对所有节点都成立时用 `global`。原文推翻了已有事实时加 `--supersedes GT-xx`。
+   - 决策与硬约束 → `arch-grower verify --fact --constraint --scope <节点/阶段>`；只在约束对所有节点都成立时用 `global`。原文推翻了已有事实时加 `--supersedes GT-xx`。
    - 废弃方案 → `arch graveyard add --node --scheme --reason`。
-   - 待实测 / 待调研 / 待决策 → `arch open add --question --kind --owner --scope [--blocking]`。
-   - 实现状态与验证程度 → `arch set-node-state --node --impl --verify [--verify-date]`；参考文档用 `--add-ref`，实现文件用 `--file-path`。
+   - 待实测 / 待调研 / 待决策 → `arch-grower open add --question --kind --owner --scope [--blocking]`。
+   - 实现状态与验证程度 → `arch-grower set-node-state --node --impl --verify [--verify-date]`；参考文档用 `--add-ref`，实现文件用 `--file-path`。
    - 流程规则、发布运维 → 移到项目的 AGENTS.md，不进 arch 记录。
    - 调查过程 → 只把结论写成事实，用 `--source` 指向证据路径。
    - 已过时、重复或无用的内容 → 不记录。

@@ -16,7 +16,7 @@
 
 ### 边语义 (`--kind`)
 - `primary`（默认）：主数据流 / 主控制流。
-- `feedback`：闭环回流、状态写回、审批打断或重试回路。在 `pipeline` 中允许用 `arch connect --kind feedback` 补充闭环反馈，而不破坏主干骨架检测与泳道排布。
+- `feedback`：闭环回流、状态写回、审批打断或重试回路。在 `pipeline` 中允许用 `arch-grower connect --kind feedback` 补充闭环反馈，而不破坏主干骨架检测与泳道排布。
 - `bidirectional`：双向通信（RPC / 发布-订阅 / 中枢与插件双向交互），常用于 `star` 拓扑。
   同一对节点之间有双向边时，只保留这一条：再对这对节点 `connect` 会被拒绝；把已有单向边改成或连成双向时，引擎会把其他连线并入它（原连线保留为溯源成员）。用 `set-edge-contract --kind primary` 改回单向时，会按方向拆回两条。
 
@@ -36,13 +36,13 @@
 1. **自顶向下（推荐先搭骨架再下钻）**：
    ```bash
    arch promote --node reasoning_engine --topology ring
-   arch focus --in reasoning_engine
-   arch collapse --in reasoning_engine --node reasoning_engine_perceive ...
+   arch-grower focus --in reasoning_engine
+   arch-grower collapse --in reasoning_engine --node reasoning_engine_perceive ...
    ```
    外层连线自动作为子系统的**只读边界端口**保留；在子系统内推演不需要 `unfold`，不会污染父层节点上限和布局。
 2. **自底向上（整理已确定子图）**：
    ```bash
-   arch fold --nodes "a,b,c" --id router_cluster --label "路由中枢" --spec "..." --topology star
+   arch-grower fold --nodes "a,b,c" --id router_cluster --label "路由中枢" --spec "..." --topology star
    ```
 
 ### 组合式 Walking Skeleton

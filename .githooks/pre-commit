@@ -8,8 +8,15 @@ set -e
 # (the shadow-Git tests would otherwise operate on the host repository).
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 
+# 文档漂移检查在仓库根执行，与 Rust 工具链无关，先跑（毫秒级）。
+if command -v node >/dev/null 2>&1; then
+  node scripts/check-docs.mjs
+else
+  echo "pre-commit: 未安装 node，跳过文档检查" >&2
+fi
+
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "pre-commit: 未安装 cargo，跳过检查（CI 会跑）" >&2
+  echo "pre-commit: 未安装 cargo，跳过测试（CI 会跑）" >&2
   exit 0
 fi
 

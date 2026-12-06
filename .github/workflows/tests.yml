@@ -5,6 +5,19 @@ on:
   pull_request:
 
 jobs:
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # Python 引擎在 0.6.0 移除后，文档曾整篇还在教 python scripts/arch_cli.py。
+      # 这类漂移靠人记不住，交给机器拦：出现已删除的入口名即失败。
+      - name: 文档不引用已删除的入口
+        run: node scripts/check-docs.mjs
+
   test:
     name: rust on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

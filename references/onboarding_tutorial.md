@@ -28,7 +28,7 @@
   > 请回复 **“开始”**（或者直接提出你的想法），我们立刻生成初始骨架！
 
 - **用户回复后执行**：
-  执行 `arch init --seed "AI 便携语音番茄钟，按键或语音触发专注倒计时与语音提醒"`。
+  执行 `arch-grower init --seed "AI 便携语音番茄钟，按键或语音触发专注倒计时与语音提醒"`。
   根据初始切片展示骨架，高亮第一个待决节点 `🟡 ? entry_input`。
 
 ---
@@ -48,7 +48,7 @@
   > 👉 **请回复 A 或 B，体验待定节点如何迅速锁定为具体工程规范！**
 
 - **用户回复后执行**：
-  把选择写入 `LABEL` 和 `SPEC`，执行 `arch collapse --node entry_input --label "$LABEL" --spec "$SPEC"`。节点变为 `🟢 solid`，焦点移向下一个待定节点。
+  把选择写入 `LABEL` 和 `SPEC`，执行 `arch-grower collapse --node entry_input --label "$LABEL" --spec "$SPEC"`。节点变为 `🟢 solid`，焦点移向下一个待定节点。
 
 ---
 
@@ -68,7 +68,7 @@
   > 👉 **“以后再加个云端历史数据同步吧”**
 
 - **用户回复后执行**：
-  执行 `arch add-node --node cloud_sync --label "云端历史同步" --spec "同步专注历史记录" --status fog --stage "历史记录"`，并展示储备区的新条目。
+  执行 `arch-grower add-node --node cloud_sync --label "云端历史同步" --spec "同步专注历史记录" --status fog --stage "历史记录"`，并展示储备区的新条目。
   向用户演示：**主线依然清晰聚焦，发散灵感也已被妥善留存**。
 
 ---
@@ -80,7 +80,7 @@
   > 
   > 储备区就像随时可调用的积木库：
   > 1. **想做时接入**：当本轮有待定名额时，执行 `arch activate --node cloud_sync --after final_output --contract "输出专注结果后同步历史记录"`，把它接到输出之后，成为待定节点 `🟡 ?`。
-  > 2. **发现太重时移出**：执行 `arch deactivate --node cloud_sync --reason "本轮先完成本地倒计时"`。如果移出的是主线中间节点，还需要核对系统生成的旁路契约。
+  > 2. **发现太重时移出**：执行 `arch-grower deactivate --node cloud_sync --reason "本轮先完成本地倒计时"`。如果移出的是主线中间节点，还需要核对系统生成的旁路契约。
   > 
   > 请回复 **“明白，继续”**，我们来看最后一步闭环！
 
@@ -95,7 +95,7 @@
   > 1. 系统触发 **`[WALKING_SKELETON_READY]`**；
   > 2. 用 `arch export-task --node "$NODE_ID"` 导出本轮节点的任务卡。
   > 3. 由独立子代理完成实现和必要验证。
-  > 4. 验证后用 `arch commit-node --node "$NODE_ID" --file-path "$IMPL_PATH"` 保存快照。
+  > 4. 验证后用 `arch-grower commit-node --node "$NODE_ID" --file-path "$IMPL_PATH"` 保存快照。
   > 
   > 恭喜你！至此你已经完全掌握了 `arch-grower` 的核心演进逻辑。
   > 现在，你可以直接把真实项目的一句话想法发给我，我们正式开始！

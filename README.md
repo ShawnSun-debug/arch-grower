@@ -3,7 +3,7 @@
 > **渐进式架构推演引擎 (Autoregressive Architecture Engine)**  
 > 告别事无巨细的重型设计，也拒绝越聊越乱的对话盲写。通过多轮轻量二选一，让软件架构像大模型生成 token 一样，步步为营、自然长成。
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
+[![Rust](https://img.shields.io/badge/engine-Rust-dea584.svg)](https://www.rust-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Dependency](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#)
 [![Protocol: MCP](https://img.shields.io/badge/MCP-Compatible-purple.svg)](https://modelcontextprotocol.io/)
@@ -14,7 +14,7 @@
   <img alt="arch-grower 导出的架构看板：一句话想法“拍照记账助手”推演 15 步后的架构图，包含 4 个阶段、5 节点最小闭环、2 个待定节点与 3 个储备需求" src="docs/images/dashboard-light.png">
 </picture>
 
-<sub>↑ 一句话想法“拍照记账助手”经过 15 步推演后，<code>arch export-ui</code> 导出的架构看板（<a href="#dashboard-example">示例详解</a>）。</sub>
+<sub>↑ 一句话想法“拍照记账助手”经过 15 步推演后，<code>arch-grower export-ui</code> 导出的架构看板（<a href="#dashboard-example">示例详解</a>）。</sub>
 
 ---
 
@@ -24,7 +24,7 @@
 
 | 技能 | 职责 |
 | :--- | :--- |
-| `setup-arch-grower` | 选状态存放位置、初始化、内嵌引擎；仓库有 `.git` 时按你的选择写 `.gitignore` |
+| `setup-arch-grower` | 选状态存放位置、初始化项目；仓库有 `.git` 时按你的选择写 `.gitignore` |
 | `arch-grower` | 真正推演：多轮二选一、`collapse`、看板、落地校验 |
 
 状态可以放三处，由 `/setup-arch-grower` 一次问定：
@@ -33,7 +33,7 @@
 - **全局仓库 `~/.arch-grower/<项目名>`**——项目目录保持干净；本机全局索引 `index.json` 记住「项目 → 状态目录」的映射，换机器要重新指路。想换盘就设 `ARCH_STORE_HOME`。
 - **自定义绝对路径**——放到同步盘或另一块盘。
 
-三种模式共用同一套命令：状态在工作区时是 `python .arch/scripts/arch_cli.py <命令>`；状态在工作区之外时，从工作区根目录运行 `<状态目录>/scripts/arch_cli.py <命令>`，引擎会按索引找到状态。
+三种模式共用同一套命令：`arch-grower <命令>`。状态在工作区之外时，直接在项目里运行即可——`init` 会把「工作区 → 状态目录」登记到全局索引，后续命令能自己找回来；也可以显式带上 `--state-dir`。
 
 ---
 
@@ -99,7 +99,7 @@ flowchart LR
 
 > “我想做个**拍照记账助手**：拍下小票自动识别金额和商户，分类入账，每月生成消费报表，超支了提醒我。”
 
-纯聊天写代码时，这类需求很容易一口气堆成一团：OCR、LLM、数据库、推送、多人账本混在同一轮对话里。用 arch-grower 推演 15 步后，执行 `arch export-ui` 得到的就是页首那张图（另有[亮色](docs/images/dashboard-light.png) / [暗色](docs/images/dashboard-dark.png)原图，以及可交互的[示例 HTML](docs/examples/expense-tracker-dashboard.html)：下载后用浏览器打开，离线可用）。
+纯聊天写代码时，这类需求很容易一口气堆成一团：OCR、LLM、数据库、推送、多人账本混在同一轮对话里。用 arch-grower 推演 15 步后，执行 `arch-grower export-ui` 得到的就是页首那张图（另有[亮色](docs/images/dashboard-light.png) / [暗色](docs/images/dashboard-dark.png)原图，以及可交互的[示例 HTML](docs/examples/expense-tracker-dashboard.html)：下载后用浏览器打开，离线可用）。
 
 **怎么读这张图**
 
@@ -122,44 +122,44 @@ flowchart LR
 <summary>复现这张图的完整命令（15 步推演）</summary>
 
 ```bash
-arch init --seed "拍照记账助手：拍下小票自动识别金额和商户，分类入账，每月生成消费报表并在超支时提醒"
+arch-grower init --seed "拍照记账助手：拍下小票自动识别金额和商户，分类入账，每月生成消费报表并在超支时提醒"
 
 # 主干：每个 collapse 对应一轮二选一确认
-arch collapse --node entry_input --label "拍照上传" --spec "小程序拍照或相册选图，本地裁剪与对比度增强后上传" \
+arch-grower collapse --node entry_input --label "拍照上传" --spec "小程序拍照或相册选图，本地裁剪与对比度增强后上传" \
   --type input --stage "S1 采集 · CAPTURE" --out-contract "JPEG 小票图 ≤ 2MB"
-arch collapse --node core_transform --label "本地 Tesseract OCR" --spec "端侧 Tesseract 识别小票文字" \
+arch-grower collapse --node core_transform --label "本地 Tesseract OCR" --spec "端侧 Tesseract 识别小票文字" \
   --type service --stage "S2 理解 · EXTRACT"
-arch reset-node --node core_transform --reason "热敏纸中文小票识别率不足 70%，改用云 OCR"   # 踩坑，写入 graveyard
-arch collapse --node core_transform --label "云 OCR 识别" --spec "调用云 OCR 返回文字与版面坐标" \
+arch-grower reset-node --node core_transform --reason "热敏纸中文小票识别率不足 70%，改用云 OCR"   # 踩坑，写入 graveyard
+arch-grower collapse --node core_transform --label "云 OCR 识别" --spec "调用云 OCR 返回文字与版面坐标" \
   --type service --stage "S2 理解 · EXTRACT"
-arch add-node --node llm_extract --label "LLM 结构化抽取" --spec "从 OCR 原文抽取金额、商户、日期，JSON 模式输出并做金额校验" \
+arch-grower add-node --node llm_extract --label "LLM 结构化抽取" --spec "从 OCR 原文抽取金额、商户、日期，JSON 模式输出并做金额校验" \
   --status solid --type "llm · json-mode" --stage "S2 理解 · EXTRACT" \
   --after core_transform --before final_output --contract "OCR 原文 + 版面坐标"
-arch add-node --node categorize --label "自动分类" --spec "规则优先、LLM 兜底，把交易归入餐饮/交通/日用等类别" \
+arch-grower add-node --node categorize --label "自动分类" --spec "规则优先、LLM 兜底，把交易归入餐饮/交通/日用等类别" \
   --status solid --type service --stage "S3 账本 · LEDGER" \
   --after llm_extract --before final_output --contract "{amount, merchant, date}"
-arch set-edge-contract --from categorize --to final_output --contract "带类别的交易记录"
-arch collapse --node final_output --label "月度报表" --spec "按月聚合分类支出，生成图表卡片" \
+arch-grower set-edge-contract --from categorize --to final_output --contract "带类别的交易记录"
+arch-grower collapse --node final_output --label "月度报表" --spec "按月聚合分类支出，生成图表卡片" \
   --type output --stage "S4 洞察 · INSIGHT"
-arch add-node --node ledger_db --label "SQLite 账本" --spec "单机 SQLite 存储交易与类别规则" \
+arch-grower add-node --node ledger_db --label "SQLite 账本" --spec "单机 SQLite 存储交易与类别规则" \
   --status solid --type storage --stage "S3 账本 · LEDGER" --after categorize --contract "交易记录行"
 
 # 还没想清的环节留成待定节点
-arch add-node --node budget_alert --label "超支提醒" --spec "待定：订阅消息推送还是打开小程序时提示？" \
+arch-grower add-node --node budget_alert --label "超支提醒" --spec "待定：订阅消息推送还是打开小程序时提示？" \
   --after final_output --contract "月度分类合计 vs 预算"
-arch add-node --node manual_fix --label "识别纠错" --spec "待定：低置信度结果是否强制人工确认" \
+arch-grower add-node --node manual_fix --label "识别纠错" --spec "待定：低置信度结果是否强制人工确认" \
   --after llm_extract --contract "置信度 < 0.8 的字段"
 
 # 发散想法放进储备区，不打断主线
-arch add-node --node fog_bank --label "银行流水导入" --spec "导入 CSV 账单自动对账" --status fog --stage "S1 采集 · CAPTURE"
-arch add-node --node fog_family --label "多人共享账本" --spec "家庭成员共同记账" --status fog --stage "S3 账本 · LEDGER"
-arch add-node --node fog_widget --label "桌面小组件" --spec "桌面显示本月剩余预算" --status fog
+arch-grower add-node --node fog_bank --label "银行流水导入" --spec "导入 CSV 账单自动对账" --status fog --stage "S1 采集 · CAPTURE"
+arch-grower add-node --node fog_family --label "多人共享账本" --spec "家庭成员共同记账" --status fog --stage "S3 账本 · LEDGER"
+arch-grower add-node --node fog_widget --label "桌面小组件" --spec "桌面显示本月剩余预算" --status fog
 
 # 现实约束沉淀为 Ground Truth
-arch verify --fact "热敏纸小票常褪色、反光" --constraint "上传前必须本地裁剪并增强对比度"
-arch verify --fact "单张小票 LLM 抽取约 1.5s" --constraint "抽取异步执行，前端先显示识别中"
+arch-grower verify --fact "热敏纸小票常褪色、反光" --constraint "上传前必须本地裁剪并增强对比度"
+arch-grower verify --fact "单张小票 LLM 抽取约 1.5s" --constraint "抽取异步执行，前端先显示识别中"
 
-arch export-ui   # → .arch/dashboard.html
+arch-grower export-ui --out dashboard.html   # 看板是单文件 HTML，可离线打开
 ```
 
 </details>
@@ -205,45 +205,41 @@ arch export-ui   # → .arch/dashboard.html
 
 ## 📂 项目结构
 
-本项目保持**零第三方 Python 依赖（Zero External Dependencies）**，使用标准库即开即用：
+引擎是 **Rust 实现，随 npm 包分发为单个可执行文件**。目标项目不需要装 Python、不需要构建工具链，`npm install` 之后就有一份可用的引擎。
 
 ```text
 arch-grower/
 ├── SKILL.md                 # Agent 核心引导规范与开箱配置
 ├── MANIFESTO.md             # 架构演进哲学与核心设计原则
-├── scripts/
-│   ├── arch_cli.py          # CLI 入口：参数解析与命令分发（uv run --no-project scripts/arch_cli.py ...）
-│   ├── arch_mcp.py          # 标准 Stdio MCP (Model Context Protocol) 服务端
-│   ├── dashboard_template.html  # export-ui 使用的单文件看板模板（随包分发，零外部依赖，离线可用）
-│   └── arch_engine/         # 纯标准库引擎，依赖自上而下单向
-│       ├── common.py        # 路径与上限、ArchEngineError、Shadow Git、graph.json 读写
-│       ├── graph.py         # 拓扑、折叠模块、最小闭环、连线溯源、节点状态、漂移检测
-│       ├── records.py       # records.json 存储、作用域、格式化与生成的 md
-│       ├── refs.py          # 解析 file.md#章节 / file.json#键 引用
-│       ├── migration.py     # migrate-records：旧 md 原样切块存为迁移原文
-│       ├── views.py         # 只读视图：focus 切片、export-task、facts、status
-│       ├── graph_ops.py     # 节点与连线操作（init / collapse / add-node / commit-node / reset-node 等）
-│       ├── fold_ops.py      # fold / unfold
-│       ├── record_ops.py    # verify、待办项、rescope、legacy、config、ground
-│       └── dashboard.py     # export-ui 看板导出
-├── tests/
-│   ├── test_arch_cli.py     # 标准库 unittest 回归测试：python -m unittest discover -s tests
-│   ├── test_kernel.py       # 图内核 GraphTx 与事务
-│   ├── test_patch.py        # patch 批量操作
-│   ├── test_invariants.py   # 不变式 I1–I11
-│   └── fuzz_ops.py          # 独立 fuzz 脚本（不在 discover 里）：python3 tests/fuzz_ops.py <项目根> [seeds] [steps]
-├── docs/
-│   ├── images/              # README 中的看板截图（亮色 / 暗色）
-│   └── examples/            # 可直接打开的看板示例 HTML
+├── rust/                    # 引擎：单个静态可执行文件，零第三方运行时依赖
+│   ├── src/
+│   │   ├── main.rs          # CLI 入口：参数解析与命令分发
+│   │   ├── mcp.rs           # 标准 Stdio MCP 服务端（arch-grower mcp）
+│   │   ├── model.rs         # graph / records 的数据结构与序列化
+│   │   ├── state.rs         # 状态目录、原子写、全局索引
+│   │   ├── shadow.rs        # Shadow Git 快照
+│   │   ├── ops.rs           # 操作层门面；实现在 ops/ 下按职责拆分
+│   │   ├── ops/             # node / edge / init / records / common 五个子模块
+│   │   ├── lifecycle.rs     # 节点生命周期：commit / apply-receipt / 绑定源码
+│   │   ├── invariants.rs    # 不变式校验（ARCH_INVARIANTS=off|warn|strict）
+│   │   ├── dashboard.rs     # export-ui 看板导出
+│   │   ├── archify_ir.rs    # export-ir：导出 Archify IR（architecture / sequence）
+│   │   └── ...
+│   ├── assets/              # 打进二进制的资源（看板模板、MCP 工具清单）
+│   └── tests/               # 集成测试 + golden 对拍（cargo test --all-targets）
+├── plugin/                  # npm 包 dsh-arch-grower：DSH 插件 + 引擎分发
+│   ├── src/                 # 插件实现：工具注册、引擎调用、可选渲染
+│   ├── bin/<平台>/          # 各平台引擎二进制（构建产物）
+│   └── scripts/             # 构建与打包脚本
 ├── references/
 │   ├── onboarding_tutorial.md   # 5 分钟交互式新手演练剧本
 │   ├── advanced.md              # basic / advanced 模式、切换时机、子系统与记录维护
-│   ├── topology_patterns.md     # 多拓扑（流水线 / 星形 / 环形）、子系统与 Preset 指南（advanced）
+│   ├── topology_patterns.md     # 多拓扑（流水线 / 星形 / 环形）、子系统与 Preset 指南
 │   ├── stage_patterns.md        # 阶段内并发并行与多态设计模式
 │   ├── execution_and_hotswap.md # 初次交付、已落地节点变更与热替换
+│   ├── export_and_archify.md    # Archify IR 导出与渲染
 │   └── grounding_guide.md       # 现实世界黑盒约束与硬件边界确认指南
 └── （目标项目中）.arch/
-    ├── scripts/             # 内嵌零依赖 CLI 引擎（arch bootstrap / init --embed 生成，不进 Shadow Git）
     ├── SEED.md              # 一句话初始意图
     ├── config.json          # 项目模式（basic / advanced）、preset 与架构护栏（max_depth / max_chain_len / ...）
     ├── graph.json           # 架构图：顶层与子系统拓扑、节点、连线、折叠模块、节点状态
@@ -254,6 +250,8 @@ arch-grower/
     ├── grounding.json       # 挂载的文档、探针与人工验证源
     └── shadow.git/          # Shadow Git 快照（非 `.git` 命名以兼容 Git 2.34+，仅跟踪状态文件与绑定源码）
 ```
+
+状态目录默认放在工作区的 `.arch/`，也可以用 `--state-dir` 指到别处（例如集中管理多个项目）。后者会在 `~/.arch-grower/index.json` 登记一条映射，之后不带 `--state-dir` 也能找回来。
 
 ---
 
@@ -280,18 +278,18 @@ ln -s ~/.agents/skills/arch-grower ~/.gemini/config/skills/arch-grower
 
 ### 方式二：作为原生 MCP (Model Context Protocol) 服务运行
 
-`arch_mcp.py` 实现了无额外依赖的标准 JSON-RPC Stdio MCP 协议，可直接注册到支持 MCP 的宿主工具中。
+引擎内置标准 JSON-RPC Stdio MCP 服务端，用 `arch-grower mcp` 启动，可直接注册到支持 MCP 的宿主工具中。工具清单与 CLI 命令面一一对应。
 
-> **项目目录**：引擎把状态写在工作目录下的 `.arch/` 中。不同宿主启动 MCP 进程时的工作目录不一定是你的项目（Claude Desktop 与全局配置尤其如此），请用环境变量 `ARCH_ROOT` 指定项目根目录。
+> **项目目录**：引擎把状态写在工作目录下的 `.arch/` 中。不同宿主启动 MCP 进程时的工作目录不一定是你的项目（Claude Desktop 与全局配置尤其如此），请用环境变量 `ARCH_STATE_DIR` 指定状态目录。
 
 #### 1. Claude Desktop / Claude Code 配置 (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
     "arch-grower": {
-      "command": "python3",
-      "args": ["/path/to/arch-grower/scripts/arch_mcp.py"],
-      "env": { "ARCH_ROOT": "/path/to/your/project" }
+      "command": "/path/to/arch-grower",
+      "args": ["mcp"],
+      "env": { "ARCH_STATE_DIR": "/path/to/your/project/.arch" }
     }
   }
 }
@@ -302,70 +300,68 @@ ln -s ~/.agents/skills/arch-grower ~/.gemini/config/skills/arch-grower
 {
   "mcpServers": {
     "arch-grower": {
-      "command": "python3",
-      "args": ["/path/to/arch-grower/scripts/arch_mcp.py"],
-      "env": { "ARCH_ROOT": "/path/to/your/project" }
+      "command": "/path/to/arch-grower",
+      "args": ["mcp"],
+      "env": { "ARCH_STATE_DIR": "/path/to/your/project/.arch" }
     }
   }
 }
 ```
 
+`command` 指向引擎可执行文件本身：从 npm 装的就是 `node_modules/dsh-arch-grower/bin/<平台>/arch-grower`，自己编译的就是 `rust/target/release/arch-grower`。
+
 ---
 
-### 方式三：作为命令行 CLI 工具单机体验（推荐内嵌到 `.arch/scripts/`）
+### 方式三：作为命令行 CLI 工具单机体验
 
-本引擎零第三方依赖，推荐在初始化时用 `--embed`（或对已有项目运行一次 `bootstrap`）直接将脚本拷贝到项目 `.arch/scripts/` 下，此后直接用 `python3` 运行，无需 `uv run --no-project`：
+引擎是单个可执行文件，不需要 Python、不需要构建工具链：
 
 ```bash
-# 1. 首次初始化并内嵌 CLI 到当前项目的 .arch/scripts/（默认 basic 模式：一条流水线）
-python3 "/实际安装路径/arch-grower/scripts/arch_cli.py" init \
-  --seed "实时多模态翻译耳机，BLE 输入到骨传导输出" \
-  --embed
-
-# 之后在项目根目录直接运行内置脚本：
-arch() { python3 .arch/scripts/arch_cli.py "$@"; }
+# 1. 首次初始化（默认 basic 模式：一条流水线）
+arch-grower init \
+  --seed "实时多模态翻译耳机，BLE 输入到骨传导输出"
 
 # 2. 查看已有节点的局部切片（支持 --in <子系统ID> 下钻）
-arch focus --node entry_input
+arch-grower focus --node entry_input
 
 # 3. 确认初始图中的输入节点
-arch collapse \
+arch-grower collapse \
   --node entry_input \
   --label "BLE 音频接收器" \
   --spec "监听低功耗蓝牙音频流，按 200ms 分片压入内存队列" \
   --stage "S1-Ingestion"
 
 # 4. 在已有节点间补连回流闭环或双向边
-arch connect --from final_output --to entry_input --kind feedback --contract "回声消除参考帧"
+arch-grower connect --from final_output --to entry_input --kind feedback --contract "回声消除参考帧"
 
 # 5. 主线贯通后，确有需要再切到 advanced 模式，把节点升级为带独立拓扑的子系统（例如内部环形）
 arch config --mode advanced
 arch promote --node core_transform --topology ring
-arch focus --in core_transform
+arch-grower focus --in core_transform
 
 # 6. 查看或调整项目模式与 preset 护栏（如 max_chain_len / max_active_holes）
 arch config --max-chain-len 6
 
 # 7. 导出多拓扑交互式架构看板 HTML（支持泳道/星形/环形切换与双击子系统下钻）
-arch export-ui
+arch-grower export-ui
 ```
 
-用 `arch <子命令> --help` 查询参数。已落地项目的修改流程见[执行与变更手册](references/execution_and_hotswap.md)。
+用 `arch-grower <子命令> --help` 查询参数。已落地项目的修改流程见[执行与变更手册](references/execution_and_hotswap.md)。
 
 ---
 
-### 方式三：安装为命令行工具（可选）
+### 方式四：自己编译引擎（可选）
 
-仓库自带 `pyproject.toml`，可按标准 Python 包安装，得到两个入口：
+发布到 npm 的包只带各平台的预编译二进制。要改引擎或需要别的平台，从源码构建：
 
 ```bash
-pipx install .          # 或 pip install .
-arch-grower --version   # 0.2.0，版本号取自 arch_engine.common.ENGINE_VERSION
-arch-grower focus       # 在任意 .arch 项目目录下使用
-arch-grower-mcp         # 同 arch_mcp.py，供 MCP 宿主直接调用
+cd rust
+cargo build --release
+./target/release/arch-grower --version
+./target/release/arch-grower focus      # 在任意 .arch 项目目录下使用
 ```
 
-**零第三方依赖不受影响**：`pip install` 不会拉进任何运行时依赖，装完仍然只用标准库。看板模板随 wheel 一起分发，`export-ui` 在离线下同样可用。
+**引擎不引入第三方运行时依赖**：产物是单个静态可执行文件，不依赖 Python 或系统库。看板模板用 `include_str!` 打进二进制，`export-ui` 在离线下同样可用。
 
 ---
 
@@ -387,8 +383,8 @@ arch-grower-mcp         # 同 arch_mcp.py，供 MCP 宿主直接调用
 
 | 原生 MCP 工具名 | CLI 命令 | 作用说明 |
 | :--- | :--- | :--- |
-| `arch_bootstrap` | `bootstrap [--out DIR]` | 将零依赖 CLI 引擎内嵌拷贝到项目 `.arch/scripts/`，直接 `python3` 运行 |
-| `arch_init` | `init --seed [--mode] [--topology] [--preset] [--embed]` | 初始化项目状态机（默认 basic 流水线；`star`/`ring` 拓扑与 `agent`/`platform` 预设自动进入 advanced） |
+| `arch_bootstrap` | `bootstrap [--out DIR]` | 兼容入口：引擎已随包分发，无需再内嵌脚本（0.6.0 起直接返回「已自带引擎」） |
+| `arch_init` | `init --seed [--mode] [--topology] [--preset]` | 初始化项目状态机（默认 basic 流水线；`star`/`ring` 拓扑与 `agent`/`platform` 预设自动进入 advanced） |
 | `arch_focus` | `focus [--node] [--in <子系统>]` | 获取当前节点的 1-Hop 切片、`global` 事实、护栏告警与最小闭环状态 |
 | `arch_collapse` | `collapse [--role] [--in <子系统>]` | 确定待定节点或更新已确定节点的规范并记录快照 |
 | `arch_connect` | `connect --from --to [--kind primary\|feedback\|bidirectional] [--in]` | 在两个已有节点间建立连线（支持回流闭环与双向边） |
