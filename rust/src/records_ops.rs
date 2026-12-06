@@ -715,12 +715,18 @@ pub fn migrate_records(project: &Project) -> Result<String, String> {
         .and_then(Value::as_array)
         .map(|items| items.iter().filter(|lg| lg.get("status").and_then(Value::as_str) != Some("resolved")).count())
         .unwrap_or(0);
+    // 只报文件名，不报绝对路径：后者随机器而变（临时目录、CI 的
+    // /home/runner/...），会让输出不可重现，golden 无从比对。
     let records_path = project.dir.join("records.json");
+    let records_label = records_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "records.json".to_string());
     let mut out = vec![
         format!(
             "已{}到 {}（迁移前快照：pre-migrate-records-{stamp}）：",
             if first_time { "迁移" } else { "导入" },
-            records_path.display()
+            records_label
         ),
         format!(
             "原文切为 {} 条待处理记录（跳过重复 {} 条），现共 {pending} 条待处理。原文一字不改地保存在 records.json，处理完前仍显示在生成的 md 里。",

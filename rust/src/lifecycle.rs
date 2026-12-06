@@ -12,7 +12,7 @@
 use crate::model::{self, Project};
 use crate::{focus, invariants, records, shadow, state};
 use serde_json::{json, Value};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 /// 对齐 `common.MAX_ACTIVE_HOLES`。
 const MAX_ACTIVE_HOLES: i64 = 4;
@@ -1106,39 +1106,20 @@ fn store_files(node: &mut Value, files: &[String]) {
     }
 }
 
-/// 对齐 `Path.resolve()` 展示用的绝对路径（不做符号链接解析）。
-fn resolve_display(raw: &str) -> String {
-    let path = Path::new(raw);
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join(path)
-    };
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            other => normalized.push(other.as_os_str()),
-        }
-    }
-    normalized.to_string_lossy().to_string()
-}
-
 /// 对齐 `_check_bound_files`：绑定的文件必须存在，且不能是目录。
+///
+/// 报错里只带用户输入的相对路径，不带解析后的绝对路径：后者随机器而变
+/// （`D:\...` vs `/home/runner/...`），会让 golden 对拍在 CI 上必然失败，
+/// 也会把本机目录结构写进产物。
 fn check_bound_files(files: &[String]) -> Result<(), String> {
     let mut missing: Vec<String> = Vec::new();
     let mut dirs: Vec<String> = Vec::new();
     for raw in files {
         let path = Path::new(raw);
         if !path.exists() {
-            missing.push(format!("{raw}  →  {}", resolve_display(raw)));
+            missing.push(raw.clone());
         } else if path.is_dir() {
-            dirs.push(format!("{raw}  →  {}", resolve_display(raw)));
+            dirs.push(raw.clone());
         }
     }
     if missing.is_empty() && dirs.is_empty() {
