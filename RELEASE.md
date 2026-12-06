@@ -100,9 +100,30 @@ git push origin main --tags
 
 **`NPM_REENTRY_LIMIT`**：npm 11.x 会拦截「npm 脚本里再调 npm」的递归。本仓库的 `prepack` / `prepublishOnly` 会触发 `npm run build`，其中又调 `npm run`。在 npm 11 上本地执行 `npm publish` 需要用 `--ignore-scripts` 并手动跑构建步骤（如第 6 步）。CI 用 Node 20（npm 10），无此限制。
 
+**不能重复发布同一版本**：`npm publish` 对已发布的版本号直接报错（`You cannot publish over the previously published versions`）。演练时若想验证发布链路，把版本号临时改成未占用的值（例如 `<下一版本>-rehearsal.0`）。
+
+**预发布版本必须带 `--tag`**：形如 `1.2.3-beta.0` 的版本号不指定 dist-tag 会被拒绝（`You must specify a tag using --tag when publishing a prerelease version`）。正式版不需要，演练时用 `--tag rehearsal` 之类，别用 `latest` 以免污染稳定标签。
+
 **`npm pack` 的 prepack 会重建 `skills/`**：`plugin/skills/` 是 gitignore 的构建产物。若在干净检出上直接 `npm pack`，prepack 会先生成它——这是正常的，不是状态污染。
 
 ## 未验证的部分
 
 - **macOS / Linux 二进制只在 CI 上构建过，没有在真实设备上手工跑过**。CI 的构建与测试通过只证明代码正确，不证明产物在对应平台上可执行（例如动态链接、签名、权限位）。
 - 首次真正发布多平台前，建议在一台真实的 macOS 与 Linux 上装上 tarball 跑一遍 `arch-grower init` + `export-ui`。
+- 三平台包是在 Windows 上把同一个二进制复制成三份来验证打包机制的，不能作为「macOS/Linux 可执行」的证据。
+
+## 演练记录
+
+2026-06 于本机（Windows）执行：
+
+| 项 | 实测结果 |
+|---|---|
+| `npm publish --dry-run`（临时版本 + `--tag rehearsal`） | 退出码 0，**2.3 秒** |
+| 产物 | **62 个文件 / 4.1 MB** |
+| 三平台二进制 | `bin/win32-x64`、`bin/darwin-arm64`、`bin/linux-x64` 各含二进制 + `manifest.json` |
+| `npm pack` 产物 | 三平台齐全，SHA 校验通过 |
+| CI（`3e177fa`） | docs / plugin / clippy / rust×3 **全绿** |
+| 插件测试 | 49 / 49 |
+| Rust 测试 | 106 通过 |
+
+演练中发现并已补进本文档的两条规则：不能重复发布同一版本、预发布版本必须带 `--tag`。
