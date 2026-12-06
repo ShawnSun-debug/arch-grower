@@ -62,6 +62,11 @@ fn git(state_dir: &Path) -> Command {
 
     cmd.env("GIT_DIR", shadow_dir(state_dir))
         .env("GIT_WORK_TREE", &resolved)
+        // 让 git 自己在 work-tree 里跑：只设 GIT_WORK_TREE 不够，`git add <path>`
+        // 的 pathspec 仍按进程 CWD 解析。macOS 上 CWD 是 /var/... 而 work-tree
+        // 解析成 /private/var/...，两者前缀不同，add 会静默什么都不加——
+        // 快照里没有源码，回滚自然无效（读回 v2）。
+        .current_dir(&resolved)
         // 用显式身份，避免依赖用户全局 git 配置（CI 上通常没有）。
         .args(["-c", "user.name=arch-grower", "-c", "user.email=arch@local"])
         // 关掉换行转换：影子仓库要按字节回滚源码。macOS 上 core.autocrlf
