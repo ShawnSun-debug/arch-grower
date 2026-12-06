@@ -1,3 +1,8 @@
 # 状态 fixture 与对拍 golden 按字节比较，禁止 git 做行尾转换
 rust/tests/fixtures/** -text
 rust/tests/golden/** -text
+
+# dashboard 模板是 include_str! 进二进制的原始字节，导出时会原样写进 HTML。
+# 若被 autocrlf 转成 CRLF，Windows 产出的页面会变成 \r\r\n，与 golden 对不上
+# （CI 上 Linux 检出是 LF，本地 Windows 是 CRLF，同一份代码两边结果不同）。
+rust/assets/** -text
