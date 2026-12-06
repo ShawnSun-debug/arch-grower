@@ -59,7 +59,13 @@ fn git(state_dir: &Path) -> Command {
             },
         )
         // 用显式身份，避免依赖用户全局 git 配置（CI 上通常没有）。
-        .args(["-c", "user.name=arch-grower", "-c", "user.email=arch@local"]);
+        .args(["-c", "user.name=arch-grower", "-c", "user.email=arch@local"])
+        // 关掉换行转换：影子仓库要按字节回滚源码。macOS 上 core.autocrlf
+        // 默认是 input，checkout 会把 CRLF 转成 LF——回滚后的文件与提交时
+        // 不一致，内容哈希对不上（fork_reports_rewritten_bound_source_files
+        // 因此在 macOS 上拿到旧版本号）。仓库是 bare + GIT_WORK_TREE 的用法，
+        // 更不该让全局配置介入。
+        .args(["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]);
     cmd
 }
 
