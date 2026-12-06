@@ -29,24 +29,7 @@ jobs:
         run: cargo test --all-targets --no-run
       - name: Run the suite
         working-directory: rust
-        run: |
-          set -o pipefail
-          cargo test --all-targets 2>&1 | tee test.log
-      # 失败时把关键行提升为 annotation，这样不必登录取日志也能看到原因。
-      - name: Surface failures
-        if: failure()
-        working-directory: rust
-        run: |
-          if [ -f test.log ]; then
-            echo "::group::失败用例"
-            grep -E "^(failures:|error\[|error:)" test.log | head -20 || true
-            echo "::endgroup::"
-            echo "::group::详情"
-            grep -E "(panicked at|assertion|thread ')" test.log | head -20 || true
-            echo "::endgroup::"
-          else
-            echo "test.log 不存在"
-          fi
+        run: cargo test --all-targets
 
   lint:
     name: clippy
