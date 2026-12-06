@@ -28,16 +28,22 @@ jobs:
         working-directory: rust
         run: cargo test --all-targets --no-run
       - name: Run the suite
+        shell: bash
         working-directory: rust
-        run: cargo test --all-targets 2>&1 | tee /tmp/test.log
+        run: |
+          set -o pipefail
+          cargo test --all-targets 2>&1 | tee /tmp/test.log
       # 失败时把关键行提升为 annotation，这样不必登录取日志也能看到原因。
       - name: Surface failures
         if: failure()
+        shell: bash
         run: |
-          echo "=== 失败摘要 ===" 
-          grep -E "^(error|warning: unused|failures:|---- |test .* FAILED|assertion|thread ')" /tmp/test.log | head -40 || true
-          echo "=== 末尾 60 行 ==="
-          tail -60 /tmp/test.log || true
+          echo "=== 失败用例 ==="
+          grep -E "^(failures:|test result: FAILED)" /tmp/test.log | head -30 || true
+          echo "=== 详情 ==="
+          grep -E "(panicked at|assertion|thread '|Error:)" /tmp/test.log | head -30 || true
+          echo "=== 末尾 ==="
+          tail -40 /tmp/test.log || true
 
   lint:
     name: clippy
@@ -81,4 +87,12 @@ jobs:
         working-directory: plugin
         env:
           ARCH_GROWER_BIN: ${{ github.workspace }}/rust/target/release/arch-grower
-        run: node --test test/
+        run: node --test --test-reporter=tap test/ 2>&1 | tee /tmp/plugin.log
+      - name: Surface plugin failures
+        if: failure()
+        working-directory: plugin
+        run: |
+          echo "=== 失败用例 ==="
+          grep -E "^not ok" /tmp/plugin.log | head -20 || true
+          echo "=== 详情 ==="
+          grep -E "(error:|expected:|actual:|code:)" /tmp/plugin.log | head -30 || true
