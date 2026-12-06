@@ -13,17 +13,36 @@ const run = (args, cwd, env = process.env) => execFileSync(node, [npmCli, ...arg
 
 const work = mkdtempSync(join(tmpdir(), 'arch-plugin-pack-'))
 try {
-  const packed = run(['pack', '--silent', '--pack-destination', work], pluginRoot).trim().split(/\r?\n/).filter(Boolean).at(-1)
+  // 一次 pack 同时拿到 tarball 名与文件清单（--json 两者都给），避免重复打包。
+  const packJson = run(['pack', '--json', '--pack-destination', work], pluginRoot)
+  const packInfo = JSON.parse(packJson)[0]
+  const packed = packInfo.filename
   if (!packed) throw new Error('npm pack 没有返回 tarball 路径')
   const tgz = join(work, packed)
 
-  // 发布包必须只带当前平台二进制，且清单 SHA 与文件一致。
-  const tarList = execFileSync("tar", ["-tzf", packed], { cwd: work, encoding: "utf8" }).split(/\r?\n/).filter(Boolean)
+  // 发布包要带引擎二进制，且清单 SHA 与文件一致。
+  // 平台数量按构建方式而定：单平台构建（本地默认）只有一个，
+  // 发布多平台时（ARCH_GROWER_KEEP_ALL=1）应同时包含 win32/darwin/linux。
+  //
+  // 不用外部 tar 列目录：Windows 上 PATH 里的 tar 可能是 MSYS 版，处理 C:\ 路径会失败。
+  // 这里是同一次 npm pack 的 --json 清单，来源一致且无平台依赖。
+  const tarList = packInfo.files.map((f) => `package/${f.path}`)
   const binEntries = tarList.filter((entry) => entry.includes("/bin/"))
   const platformDirs = new Set(binEntries.map((entry) => entry.split("/")[2]).filter(Boolean))
-  if (platformDirs.size !== 1) throw new Error(`发布包应只含一个平台目录，实际：${[...platformDirs].join(", ")}`)
-  if (!binEntries.some((entry) => entry.endsWith("/manifest.json"))) throw new Error("发布包缺少二进制 manifest.json")
-  if (!binEntries.some((entry) => /arch-grower(\.exe)?$/.test(entry))) throw new Error("发布包缺少引擎二进制")
+  if (platformDirs.size === 0) throw new Error("发布包缺少 bin/ 目录")
+  // 每个平台目录都必须自带二进制与清单，不能只有目录没有内容。
+  for (const platform of platformDirs) {
+    if (!binEntries.some((entry) => entry === `package/bin/${platform}/manifest.json`)) {
+      throw new Error(`发布包 ${platform} 缺少 manifest.json`)
+    }
+    if (!binEntries.some((entry) => new RegExp(`^package/bin/${platform}/arch-grower(\\.exe)?$`).test(entry))) {
+      throw new Error(`发布包 ${platform} 缺少引擎二进制`)
+    }
+  }
+  const currentPlatform = `${process.platform}-${process.arch}`
+  if (!platformDirs.has(currentPlatform)) {
+    throw new Error(`发布包缺少当前平台 ${currentPlatform}，实际：${[...platformDirs].join(", ")}`)
+  }
   const app = join(work, 'app')
   mkdirSync(app)
   writeFileSync(join(app, 'package.json'), JSON.stringify({ type: 'module', private: true }, null, 2) + '\n')

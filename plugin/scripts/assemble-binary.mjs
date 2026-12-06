@@ -25,9 +25,11 @@ const version = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1] || "unknown"
 const bytes = readFileSync(source)
 const sha256 = createHash("sha256").update(bytes).digest("hex")
 const target = `${platform}-${arch}`
-// 发布包只应包含当前目标平台，避免把其它平台的二进制也打进 tarball。
+// 默认只保留当前目标平台，避免把构建机上残留的其它平台二进制混进 tarball。
+// 但发布多平台时需要累积：设置 ARCH_GROWER_KEEP_ALL=1，逐个目标跑一遍即可。
 const binRoot = join(pluginRoot, "bin")
-if (existsSync(binRoot)) {
+const keepAll = process.env.ARCH_GROWER_KEEP_ALL === "1"
+if (existsSync(binRoot) && !keepAll) {
   for (const entry of readdirSync(binRoot)) {
     if (entry !== target) rmSync(join(binRoot, entry), { recursive: true, force: true })
   }

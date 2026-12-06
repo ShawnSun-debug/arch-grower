@@ -82,7 +82,11 @@ jobs:
         run: cargo build --release
       - name: Install deps
         working-directory: plugin
-        run: npm ci || npm install
+        # 有 lock 就必须用 npm ci（它会校验 lock 与 package.json 是否一致）。
+        run: npm ci
+      - name: lock 与 package.json 一致
+        working-directory: plugin
+        run: node scripts/check-lock.mjs
       - name: Compile
         working-directory: plugin
         run: node node_modules/typescript/bin/tsc -p tsconfig.json

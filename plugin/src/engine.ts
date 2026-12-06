@@ -84,7 +84,11 @@ export function engineBinary(
     explicit,
     process.env.ARCH_GROWER_BIN?.trim(),
     bundledEngineBinary(pluginRoot),
-    join(stateDir, 'scripts', process.platform === 'win32' ? 'arch-grower.exe' : 'arch-grower'),
+    // 状态目录未知时不能 join：候选是急切求值的，undefined 会让整个查找抛异常，
+    // 而不是继续回落到后面的候选（外部调用方可能只传 pluginRoot）。
+    stateDir
+      ? join(stateDir, 'scripts', process.platform === 'win32' ? 'arch-grower.exe' : 'arch-grower')
+      : null,
   ]
   for (const candidate of candidates) {
     if (candidate && existsSync(candidate)) return candidate

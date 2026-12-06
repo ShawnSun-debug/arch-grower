@@ -1,4 +1,4 @@
-name: release plugin
+name: build plugin artifacts
 
 on:
   workflow_dispatch:
