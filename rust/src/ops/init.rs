@@ -14,13 +14,9 @@ pub struct InitArgs {
 
 
 pub fn init(state_dir: &Path, project_root: &Path, args: &InitArgs) -> Result<String, String> {
-    // Python 用文本模式写这四个小文件，Windows 上会落成 CRLF；graph/records/md 则是 LF。
+    // 一律写 LF：不再复刻 Python 文本模式在 Windows 上的 CRLF 行为
+    // （Python 引擎已移除），跨平台产出一致才可对拍。
     fn write_text(path: &Path, text: &str) -> Result<(), String> {
-        let text = if cfg!(windows) {
-            text.replace('\n', "\r\n")
-        } else {
-            text.to_string()
-        };
         std::fs::write(path, text.as_bytes()).map_err(|e| format!("写 {} 失败：{e}", path.display()))
     }
     fn write_json_text(path: &Path, value: &Value) -> Result<(), String> {

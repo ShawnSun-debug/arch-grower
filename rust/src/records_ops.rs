@@ -386,12 +386,11 @@ pub fn ground(project: &Project, source_type: &str, source: &str, note: &str) ->
         Some(items) => items.push(item),
         None => return Err("grounding.json 的 sources 必须是数组。".to_string()),
     }
-    // Python `Path.write_text` 在 Windows 用文本模式，`\n` 会落成 CRLF；
-    // grounding.json 因此与 graph/records 的 LF 约定不同，必须单独处理。
+    // 一律写 LF，与 graph/records 的约定一致；不再复刻 Python 文本模式
+    // 在 Windows 上的 CRLF 行为（Python 引擎已移除）。
     let mut text = serde_json::to_string_pretty(&data)
         .map_err(|e| format!("序列化 grounding.json 失败：{e}"))?;
     text.push('\n');
-    let text = if cfg!(windows) { text.replace('\n', "\r\n") } else { text };
     std::fs::write(&path, text.as_bytes())
         .map_err(|e| format!("写 {} 失败：{e}", path.display()))?;
     Ok(format!("已挂载 Grounding 数据源 ({source_type}): {source}"))

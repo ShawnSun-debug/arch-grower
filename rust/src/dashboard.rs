@@ -654,14 +654,14 @@ pub fn render_html_at(project: &Project, live: bool, rev: i64, generated_at: &st
         .replace("__ARCH_LIVE_INJECT__", &inject)
 }
 
-/// Python 用文本模式写文件，Windows 上换行会变成 CRLF；这里显式复刻，
-/// 否则「同一状态导出同一份 HTML」在 Windows 上永远差一截。
+/// 导出字节一律用 LF，不随平台变化。
+///
+/// 早先这里复刻了 Python 的文本模式写入（Windows 上转 CRLF），但 Python 引擎
+/// 已于 0.6.0 移除，那份兼容性没有意义，代价却是同一份状态在两个平台产出
+/// 不同字节：Windows 写 CRLF、Linux/macOS 写 LF，逐字节对拍的 golden 只在
+/// 其中一个平台成立。跨平台一致比复刻历史更重要。
 pub fn to_file_bytes(html: &str) -> Vec<u8> {
-    if cfg!(windows) {
-        html.replace('\n', "\r\n").into_bytes()
-    } else {
-        html.as_bytes().to_vec()
-    }
+    html.as_bytes().to_vec()
 }
 
 /// 导出到文件；返回写入路径。
