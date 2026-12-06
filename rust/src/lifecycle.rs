@@ -1381,11 +1381,20 @@ pub fn reset_node(project: &Project, args: &ResetNodeArgs) -> Result<String, Str
 // ---------------------------------------------------------------------------
 
 fn path_is_absolute(raw: &str) -> bool {
+    // 反斜杠在 Unix 上不是分隔符，`C:\x` 会被当成普通文件名；但回执里的路径
+    // 是给人看的相对路径，出现盘符或前导分隔符就该拒绝。这里显式覆盖两种写法，
+    // 免得同一份 payload 在两个平台得到不同的校验结论。
     Path::new(raw).is_absolute()
+        || raw.starts_with('\\')
+        || raw.starts_with('/')
+        || raw.get(1..2) == Some(":")
 }
 
 fn has_parent_part(raw: &str) -> bool {
-    Path::new(raw)
+    // 同样不能只依赖 Path::components()：它在 Unix 上不把 `..\` 当分隔符，
+    // `..\escape.rs` 会被判成合法文件名，从而绕过越界检查。
+    let unified = raw.replace('\\', "/");
+    Path::new(&unified)
         .components()
         .any(|c| matches!(c, Component::ParentDir))
 }
