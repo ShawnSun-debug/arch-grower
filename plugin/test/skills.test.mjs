@@ -35,12 +35,17 @@ test('技能 provider 列出两个随包技能', { skip: generated ? false : '�
     assert.ok(existsSync(join(candidate.resourceBase.path, 'SKILL.md')))
   }
 
+  // 技能自己不再携带引擎：Python 引擎已于 0.6.0 移除，命令走随包分发的
+  // Rust 二进制（由 plugin/bin/<平台>/ 提供）。这里只确认技能包没有残留
+  // 的 Python 脚本，否则文档里的命令会指向不存在的入口。
   for (const candidate of candidates) {
     const loaded = await provider.get(candidate)
     assert.ok(loaded !== undefined)
     assert.ok(loaded.content.length > 200)
     assert.ok(!loaded.content.startsWith('---'), '正文不应包含 frontmatter')
-    // 技能里的命令都按「技能目录/scripts/arch_cli.py」写，目录里必须真有引擎。
-    assert.ok(existsSync(join(loaded.resourceBase.path, 'scripts', 'arch_cli.py')))
+    assert.ok(
+      !existsSync(join(loaded.resourceBase.path, 'scripts', 'arch_cli.py')),
+      'Python 引擎已移除，技能包里不应再有 arch_cli.py',
+    )
   }
 })

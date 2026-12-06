@@ -40,12 +40,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      # plugin 测试要真的跑引擎，但 plugin/bin/ 是构建产物（gitignore）。
+      # 本地靠 assemble-binary.mjs 塞进去，CI 里直接构建再指过去即可。
+      - name: Build the engine
+        working-directory: rust
+        run: cargo build --release
+      - name: Install deps
+        working-directory: plugin
+        run: npm ci || npm install
+      - name: Compile
+        working-directory: plugin
+        run: node node_modules/typescript/bin/tsc -p tsconfig.json
+      # plugin/skills/ 是构建产物（gitignore），本地由 build 生成。
+      # 不生成的话依赖它的用例会在 CI 上静默 skip，等于没测。
+      - name: Generate bundled skills
+        working-directory: plugin
+        run: node scripts/sync-skills.mjs
       - name: Run the plugin suite
         working-directory: plugin
-        run: |
-          npm ci || npm install
-          node node_modules/typescript/bin/tsc -p tsconfig.json
-          node --test test/
+        env:
+          ARCH_GROWER_BIN: ${{ github.workspace }}/rust/target/release/arch-grower
+        run: node --test test/
