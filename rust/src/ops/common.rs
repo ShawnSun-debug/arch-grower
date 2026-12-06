@@ -1,7 +1,6 @@
 //! ops 子模块共用的内部辅助：图/配置读写、节点值构造、预设解析等。
 //!
 //! 这些原本散在 1907 行的 ops.rs 里；拆出来后由各子模块 `use super::common::*`。
-
 use crate::model::Project;
 use crate::records;
 use crate::{invariants, shadow, state, views};
@@ -42,7 +41,6 @@ pub(super) fn merge_contracts(contracts: &[&str]) -> String {
 }
 
 /// 对齐 `_edge_members`：该边代表的原始边（折叠时保留来源）。
-
 pub(super) fn edge_members(edge: &Value) -> Vec<Value> {
     let members = edge.get("members").and_then(Value::as_array);
     match members {
@@ -84,7 +82,6 @@ pub(super) fn edge_members(edge: &Value) -> Vec<Value> {
 }
 
 /// 对齐 `_edge_from_members`。
-
 pub(super) fn edge_from_members(u: &str, v: &str, members: &[Value]) -> Value {
     if members.len() == 1
         && members[0].get("from").and_then(Value::as_str) == Some(u)
@@ -128,7 +125,6 @@ pub(super) fn edge_from_members(u: &str, v: &str, members: &[Value]) -> Value {
 }
 
 /// 对齐 `_merge_bidirectional_pairs`：一对节点一旦有双向边，其余同对连线并入它。
-
 pub(super) fn merge_bidirectional_pairs(edges: Vec<Value>) -> Vec<Value> {
     let n = edges.len();
     let mut order: Vec<(String, Vec<usize>)> = Vec::new();

@@ -23,20 +23,20 @@ fn edges_key(scope: &str) -> &'static str { if scope.is_empty() { "edges" } else
 
 fn resolve<'a>(graph: &'a mut Value, scope: &str) -> Result<&'a mut Value, String> {
     if scope.is_empty() { return Ok(graph); }
-    fn find<'a>(nodes: &'a mut [Value], scope: &str, depth: usize) -> Option<&'a mut Value> {
+    fn find<'a>(nodes: &'a mut [Value], scope: &str) -> Option<&'a mut Value> {
         for node in nodes.iter_mut() {
             if text(node, "id") == scope {
                 return Some(node);
             }
             if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
-                if let Some(hit) = find(children, scope, depth + 1) { return Some(hit); }
+                if let Some(hit) = find(children, scope) { return Some(hit); }
             }
         }
         None
     }
     let nodes = graph.get_mut("nodes").and_then(Value::as_array_mut)
         .ok_or_else(|| "graph.nodes 缺失。".to_string())?;
-    find(nodes, scope, 0).ok_or_else(|| format!("子系统作用域 '{scope}' 不存在。"))
+    find(nodes, scope).ok_or_else(|| format!("子系统作用域 '{scope}' 不存在。"))
 }
 
 fn container_nodes<'a>(container: &'a Value, scope: &str) -> &'a [Value] {

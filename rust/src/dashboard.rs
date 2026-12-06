@@ -240,14 +240,14 @@ fn solid_path(project: &Project) -> Option<Vec<String>> {
 
 /// 下一个焦点：按拓扑序找第一个待定节点。
 /// 对齐 Python 的 `_active_topology`：只统计非 fog 节点，双向边算两个方向。
-fn active_topology(
-    project: &Project,
-    include_feedback: bool,
-) -> (
+/// `active_topology` 的返回值：邻接表、入度、出度。
+type Topology = (
     HashMap<String, Vec<String>>,
     HashMap<String, usize>,
     HashMap<String, usize>,
-) {
+);
+
+fn active_topology(project: &Project, include_feedback: bool) -> Topology {
     let nodes = project.nodes();
     let active: Vec<&str> = nodes
         .iter()

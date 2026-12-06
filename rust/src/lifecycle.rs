@@ -586,7 +586,7 @@ fn wire_inserted(
     let after_ids = subtree_ids(container, scope, after_node);
     let inherit_contract = contract.trim() == "TBD";
     // (pair, [(u, v, kind, contract)])，同 key 先到先得。
-    let mut halves: Vec<((String, String), Vec<(String, String, String, String)>)> = Vec::new();
+    let mut halves: Vec<model::EdgeHalves> = Vec::new();
     for original in &old {
         for member in edge_members(original) {
             let member_kind = edge_kind(&member).to_string();
@@ -749,7 +749,8 @@ pub fn deactivate(project: &Project, args: &DeactivateArgs) -> Result<String, St
 
     let mut slot_reasons: Vec<String> = Vec::new();
     let mut bridged_edges: Vec<String> = Vec::new();
-    let mut bidir_edges: Vec<Value> = Vec::new();
+    // 下面那个块一定会给它赋值；先声明即可，省掉一次无用的空 Vec 构造。
+    let bidir_edges: Vec<Value>;
     let mut slot_id: Option<String> = None;
     let mut hole_warning = String::new();
     let old_status: String;

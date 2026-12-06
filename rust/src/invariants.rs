@@ -67,14 +67,13 @@ fn subtree_ids(node: &Value) -> Vec<String> {
     out
 }
 
-struct Checker<'a> {
-    cfg: Option<&'a Value>,
+struct Checker {
     out: Vec<Violation>,
     seen_ids: std::collections::HashMap<String, String>,
     max_depth: usize,
 }
 
-impl<'a> Checker<'a> {
+impl Checker {
     fn add(&mut self, code: &'static str, severity: &'static str, at: &str, message: String) {
         self.out.push(Violation {
             code,
@@ -337,7 +336,6 @@ impl<'a> Checker<'a> {
 
 pub fn validate_graph(graph: &Value, cfg: Option<&Value>) -> Vec<Violation> {
     let mut c = Checker {
-        cfg,
         out: Vec::new(),
         seen_ids: std::collections::HashMap::new(),
         max_depth: 0,

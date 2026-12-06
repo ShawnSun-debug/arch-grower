@@ -30,11 +30,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      # 不加 -D warnings：现有 8 条是风格类（复杂类型、&PathBuf、递归参数），
-      # 修它们要动既有代码且收益有限。先让 clippy 可见，收敛后再收紧。
+      # 零警告是硬门槛：一旦有人引入新警告，CI 直接红。
       - name: clippy
         working-directory: rust
-        run: cargo clippy --all-targets
+        run: cargo clippy --all-targets -- -D warnings
 
   plugin:
     name: plugin tests

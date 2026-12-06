@@ -165,7 +165,13 @@ pub fn doctor(project: &Project, args: &DoctorArgs) -> Result<String, String> {
     }
     out.push(String::new());
     let known: std::collections::HashSet<String> = all_nodes(&graph).into_iter().flat_map(|n| {
-        let mut v = Vec::new(); if !text(&n, "id").is_empty() { v.push(text(&n, "id").to_string()); } if !text(&n, "stage").is_empty() { v.push(text(&n, "stage").to_string()); } v
+        let mut v = Vec::new();
+        for key in ["id", "stage"] {
+            if !text(&n, key).is_empty() {
+                v.push(text(&n, key).to_string());
+            }
+        }
+        v
     }).collect();
     let records_value = project.records.clone();
     let orphans = orphan_scopes(records_value.as_ref(), &known);

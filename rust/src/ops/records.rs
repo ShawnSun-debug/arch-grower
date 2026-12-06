@@ -1,5 +1,4 @@
 //! 记录与查询：墓园、事实、焦点、晋升、回执、配置、状态、体检。
-
 use super::common::*;
 use crate::model::Project;
 // 本模块叫 records，直接写 `store::` 会被解析成自己；给它一个别名。

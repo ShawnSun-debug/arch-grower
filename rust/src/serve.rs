@@ -10,7 +10,7 @@ use crate::model::Project;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub fn run(state_dir: PathBuf, port: u16) -> Result<(), String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
@@ -30,7 +30,7 @@ pub fn run(state_dir: PathBuf, port: u16) -> Result<(), String> {
     Ok(())
 }
 
-fn handle(mut stream: TcpStream, state_dir: &PathBuf) -> std::io::Result<()> {
+fn handle(mut stream: TcpStream, state_dir: &Path) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;

@@ -19,35 +19,6 @@ fn lock() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// 在持有环境变量锁的前提下执行一段逻辑；退出时还原被改动的变量。
-///
-/// 用法：
-/// ```ignore
-/// with_env(&[("ARCH_SHADOW", "on")], || {
-///     // 这段里的环境变量是稳定的
-/// });
-/// ```
-pub fn with_env<T>(vars: &[(&str, &str)], f: impl FnOnce() -> T) -> T {
-    let _guard = lock();
-    let previous: Vec<(String, Option<String>)> = vars
-        .iter()
-        .map(|(key, _)| ((*key).to_string(), std::env::var(key).ok()))
-        .collect();
-    for (key, value) in vars {
-        std::env::set_var(key, value);
-    }
-
-    let result = f();
-
-    for (key, old) in previous {
-        match old {
-            Some(value) => std::env::set_var(&key, value),
-            None => std::env::remove_var(&key),
-        }
-    }
-    result
-}
-
 /// 在当前测试进程里独占环境变量，直到 guard 被丢弃。
 ///
 /// 适合一个用例里连续做多件事、中途不需要还原的场景。

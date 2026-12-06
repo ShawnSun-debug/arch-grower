@@ -1,5 +1,4 @@
 //! 连边相关操作：连接、断开、设置契约、边的构造与查询。
-
 use crate::{focus};
 use super::common::*;
 use crate::model::Project;
@@ -8,7 +7,6 @@ use std::path::Path;
 
 
 /// 对齐 `_validate_edge_kind`。
-
 pub fn validate_edge_kind(kind: &str) -> Result<String, String> {
     let k = if kind.trim().is_empty() { "primary" } else { kind.trim() };
     if EDGE_KINDS.contains(&k) {
@@ -17,9 +15,6 @@ pub fn validate_edge_kind(kind: &str) -> Result<String, String> {
         Err(format!("未知连线类型 '{k}'。可选：{}。", EDGE_KINDS.join(" / ")))
     }
 }
-
-/// step+1、rev+1、原子写、快照提交；返回快照 tag。
-
 
 
 fn edges_between(edges: &[Value], a: &str, b: &str) -> Vec<Value> {
@@ -37,7 +32,6 @@ fn edges_between(edges: &[Value], a: &str, b: &str) -> Vec<Value> {
 }
 
 /// 对齐 `_merge_contracts`。
-
 pub struct ConnectArgs {
     pub from: String,
     pub to: String,

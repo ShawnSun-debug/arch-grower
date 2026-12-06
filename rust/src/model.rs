@@ -5,6 +5,13 @@
 //! 读旧数据不会因为少一个键就报错。
 
 use crate::state;
+
+/// 「分组键 → 成员边」的中间结构。
+///
+/// 成员边是 `(from, to, kind, contract)`：断开或跨容器搬动时，同一对节点
+/// 可能派生多条边，先按 (from, to) 归类再统一落图。`collapse` 与 `fold`
+/// 都要用它，而两者分处 ops 与 lifecycle，所以类型放在数据层。
+pub type EdgeHalves = ((String, String), Vec<(String, String, String, String)>);
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 

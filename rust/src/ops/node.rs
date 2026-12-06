@@ -1,9 +1,8 @@
 //! 节点相关操作：加节点、折叠、验证、重置、停用、改状态。
-
 use super::common::*;
 // node 的 add_node 需要校验连线类型，该函数住在 edge 子模块。
 use super::edge::validate_edge_kind;
-use crate::model::Project;
+use crate::model::{EdgeHalves, Project};
 use crate::records;
 use crate::{focus, invariants, shadow, state, views};
 use serde_json::{Map, Value};
@@ -30,7 +29,6 @@ pub struct CollapseArgs {
 }
 
 /// 校验 spec 长度；返回去空白后的文本（对齐 `check_spec`）。
-
 pub fn check_spec(spec: &str) -> Result<String, String> {
     let text = spec.trim();
     if text.chars().count() > SPEC_MAX_CHARS {
@@ -43,7 +41,6 @@ pub fn check_spec(spec: &str) -> Result<String, String> {
 }
 
 /// 对齐 `_validate_node_role`。
-
 pub fn validate_role(role: &str) -> Result<String, String> {
     let r = role.trim();
     if r.is_empty() {
@@ -64,7 +61,6 @@ fn find_node_index(nodes: &[Value], id: &str) -> Option<usize> {
 }
 
 /// 锁定一个待定节点：写 label/spec/状态，step+1，落盘并打快照，再回一份焦点。
-
 pub fn collapse(state_dir: &Path, args: &CollapseArgs) -> Result<String, String> {
     if args.node_type == "super_node" {
         return Err("超级节点只能通过 arch_fold 折叠子图或 arch_promote 升级子系统生成，不能用 collapse / add-node 直接指定类型。".to_string());
@@ -303,7 +299,7 @@ pub fn add_node(state_dir: &Path, args: &AddNodeArgs) -> Result<String, String> 
         } else {
             let after_ids: Vec<&str> = vec![args.after.as_str()];
             let inherit = (args.contract.trim() == "TBD") || args.contract.trim().is_empty();
-            let mut halves: Vec<((String, String), Vec<(String, String, String, String)>)> = Vec::new();
+            let mut halves: Vec<EdgeHalves> = Vec::new();
             for oe in &old {
                 for m in edge_members(oe) {
                     let mkind = edge_kind(&m).to_string();

@@ -1,17 +1,25 @@
 #!/bin/sh
-# Guardrail: run the whole suite before committing.
-# 引擎只有 Rust 实现；全量测试含 fork 子系统的 Git 操作，必须串行跑
-# （并行时 fork 用例会互相干扰，见 rust/tests/subsystem.rs）。
-# Skip once with: git commit --no-verify
+# Guardrail: 提交前跑 clippy 与全量测试。
+# 引擎只有 Rust 实现。测试可并行（tests/common/mod.rs 用互斥锁保护了
+# 进程级环境变量，早期「必须 --test-threads=1」的限制已消除）。
+# 跳过一次用：git commit --no-verify
 set -e
 # Git exports these for the hook process; they must not leak into the suite
 # (the shadow-Git tests would otherwise operate on the host repository).
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_COMMON_DIR
 
 if ! command -v cargo >/dev/null 2>&1; then
-  echo "pre-commit: 未安装 cargo，跳过测试（CI 会跑）" >&2
+  echo "pre-commit: 未安装 cargo，跳过检查（CI 会跑）" >&2
   exit 0
 fi
 
 cd rust
+
+# 零警告是硬门槛，警告会在 CI 上变成失败，不如在这里先拦住。
+if command -v cargo-clippy >/dev/null 2>&1 || cargo clippy --version >/dev/null 2>&1; then
+  cargo clippy --all-targets --quiet -- -D warnings
+else
+  echo "pre-commit: 未安装 clippy，跳过警告检查" >&2
+fi
+
 cargo test --all-targets --quiet
