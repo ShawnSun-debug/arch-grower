@@ -49,21 +49,24 @@ pub fn init(state_dir: &Path) -> Result<(), String> {
 
 fn git(state_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
+    // work-tree 必须取真实路径：macOS 上 /tmp 是指向 /private/tmp 的符号链接，
+    // 不解析的话 git 按链接侧写入、调用方按另一侧读取，checkout 后内容对不上
+    // （fork_reports_rewritten_bound_source_files 因此在 macOS 上读回 v2）。
+    // canonicalize 失败时退回原路径——目录可能尚未创建，由 git 自己报错。
+    let work_tree = if state_dir.file_name().and_then(|s| s.to_str()) == Some(".arch") {
+        state_dir.parent().unwrap_or(state_dir)
+    } else {
+        state_dir
+    };
+    let resolved = work_tree.canonicalize().unwrap_or_else(|_| work_tree.to_path_buf());
+
     cmd.env("GIT_DIR", shadow_dir(state_dir))
-        .env(
-            "GIT_WORK_TREE",
-            if state_dir.file_name().and_then(|s| s.to_str()) == Some(".arch") {
-                state_dir.parent().unwrap_or(state_dir)
-            } else {
-                state_dir
-            },
-        )
+        .env("GIT_WORK_TREE", &resolved)
         // 用显式身份，避免依赖用户全局 git 配置（CI 上通常没有）。
         .args(["-c", "user.name=arch-grower", "-c", "user.email=arch@local"])
         // 关掉换行转换：影子仓库要按字节回滚源码。macOS 上 core.autocrlf
         // 默认是 input，checkout 会把 CRLF 转成 LF——回滚后的文件与提交时
-        // 不一致，内容哈希对不上（fork_reports_rewritten_bound_source_files
-        // 因此在 macOS 上拿到旧版本号）。仓库是 bare + GIT_WORK_TREE 的用法，
+        // 不一致，内容哈希对不上。仓库是 bare + GIT_WORK_TREE 的用法，
         // 更不该让全局配置介入。
         .args(["-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]);
     cmd
