@@ -106,6 +106,10 @@ pub fn commit_with_paths(state_dir: &Path, tag: &str, message: &str, extra: &[St
     } else {
         state_dir.parent().unwrap_or(state_dir).to_path_buf()
     };
+    // strip_prefix 是字面前缀比较，所以两边都要先解掉符号链接，否则
+    // macOS 上 /var/... 与 /private/var/... 明明指同一处却匹配失败，
+    // 源码被当成"工作树外"静默跳过，快照里根本没有它。
+    let work_tree_canonical = work_tree.canonicalize().unwrap_or_else(|_| work_tree.clone());
     for path in extra {
         let raw = path.trim();
         if raw.is_empty() { continue; }
@@ -114,10 +118,11 @@ pub fn commit_with_paths(state_dir: &Path, tag: &str, message: &str, extra: &[St
             candidate.to_path_buf()
         } else {
             std::env::current_dir()
-                .unwrap_or_else(|_| work_tree.clone())
+                .unwrap_or_else(|_| work_tree_canonical.clone())
                 .join(candidate)
         };
-        let rel = match resolved.strip_prefix(&work_tree) {
+        let resolved = resolved.canonicalize().unwrap_or(resolved);
+        let rel = match resolved.strip_prefix(&work_tree_canonical) {
             Ok(p) => p.to_path_buf(),
             // 工作树外的文件无法被 git 跟踪；绑定仍然有效（commit-node 负责记录），
             // 但快照只能包含工作树内路径，不能让整次提交因此失败。
